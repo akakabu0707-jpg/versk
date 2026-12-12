@@ -34,25 +34,20 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 .fx .bar,.fx .op{box-shadow:0 0 8px color-mix(in srgb,currentColor 16%,transparent),inset 0 0 6px color-mix(in srgb,currentColor 8%,transparent)}
 .fx .bar i{box-shadow:0 0 6px color-mix(in srgb,var(--w) 45%,transparent)}
 .fx .en .bar i{box-shadow:0 0 6px color-mix(in srgb,var(--r) 50%,transparent)}
-/* 湾曲: 中身全体をSVGの樽型歪みに通す */
 .glass{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:33fr 23fr 44fr;border-radius:inherit}
-/* スクロールは自前(transformで動かす)。iPhoneのSafariは、ネイティブのスクロール領域に湾曲フィルターがかからないため */
-.sv{position:relative;overflow:hidden;min-height:0;touch-action:none}
-.sc{position:relative;will-change:auto}
-.curve .glass{filter:url(#barrel)}
+.sv{position:relative;overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.sv::-webkit-scrollbar{display:none}
+.sc{position:relative}
 .fx .crt::after{content:"";position:absolute;inset:0;z-index:6;pointer-events:none;border-radius:inherit;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.6) 100%);animation:flick 5s infinite steps(1)}
+/* ガラスの映り込み(左上の淡い反射)と、ごく薄い粒子ノイズ。どちらも静止画なので軽い */
+.fx .crt::before{content:"";position:absolute;inset:0;z-index:5;pointer-events:none;border-radius:inherit;
+  background:radial-gradient(120% 60% at 18% 0%,rgba(255,255,255,.07) 0%,rgba(255,255,255,.025) 35%,transparent 60%),var(--grain,none);background-size:auto,160px 160px}
 @keyframes flick{0%,100%{opacity:1}47%{opacity:.85}48%{opacity:1}83%{opacity:.93}}
 .crt.shake{animation:shake .35s}
 @keyframes shake{20%{transform:translate(-5px,2px)}40%{transform:translate(4px,-3px)}60%{transform:translate(-3px,1px)}80%{transform:translate(2px,2px)}}
 .dim{color:var(--w2)}.red{color:var(--r)}.cy{color:var(--c)}.yl{color:var(--y)}
 .blink{animation:bl 1s infinite steps(1)}@keyframes bl{50%{visibility:hidden}}
 </style>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <filter id="barrel" x="0" y="0" width="100%" height="100%" filterUnits="objectBoundingBox" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-    <feImage id="bmap" x="0" y="0" width="100" height="100" preserveAspectRatio="none" result="map"/>
-    <feDisplacementMap id="bdisp" in="SourceGraphic" in2="map" scale="0" xChannelSelector="R" yChannelSelector="G"/>
-  </filter>
-</svg>
 <div class="dev" id="dev"><div class="crt" id="crt"><div class="glass" id="glass">
 
 <style>
@@ -62,7 +57,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 .cols.many .u{padding:2px 5px 2px;margin-bottom:1px}
 .cols.many .u.en .x{font-size:12.5px;line-height:1.25}
 /* HUDが収まらないときの目印 */
-.hud.more::after{content:"▼";position:absolute;right:8px;bottom:2px;font-size:12px;color:var(--y);animation:bl 1.2s infinite steps(1);pointer-events:none}
+.hud.more .sc::after{content:"▼";position:sticky;bottom:0;display:block;height:14px;margin-top:-14px;text-align:center;font-size:12px;color:var(--y);animation:bl 1.2s infinite steps(1);pointer-events:none}
 .hl{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .colh{font-size:12.5px;color:var(--w2);margin-bottom:2px}
@@ -1691,48 +1686,14 @@ if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, 
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const PREF = { fx: true, speed: 14, curve: 0.025, tempo: 1 };
+const PREF = { fx: true, speed: 14, tempo: 1 };
 try { Object.assign(PREF, JSON.parse(localStorage.getItem("versk-term") || "{}")); } catch (e) {}
 const savePref = () => { try { localStorage.setItem("versk-term", JSON.stringify(PREF)); } catch (e) {} };
-// 樽型歪み: 中心からの距離の2乗に比例して外側を読みにいく変位マップを作る
-// 出力位置pには、元の位置 p + k*r²*p の内容が映る(rは縦横それぞれの半径で正規化)
-let curveK = 0;
-function buildBarrel() {
-  const el = $("glass"), w = el.clientWidth, h = el.clientHeight;
-  curveK = PREF.fx && PREF.curve ? PREF.curve : 0;
-  $("dev").classList.toggle("curve", !!curveK);
-  if (!curveK || !w || !h) return;
-  const hw = w / 2, hh = h / 2, S = Math.ceil(4 * curveK * Math.max(hw, hh)) + 4;
-  const W = Math.min(600, Math.ceil(w)), H = Math.min(1100, Math.ceil(h));
-  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
-  const ctx = cv.getContext("2d"), img = ctx.createImageData(W, H), d = img.data;
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-    const nx = (i + 0.5) / W * 2 - 1, ny = (j + 0.5) / H * 2 - 1, r2 = nx * nx + ny * ny;
-    const dx = curveK * r2 * nx * hw, dy = curveK * r2 * ny * hh, o = (j * W + i) * 4;
-    d[o] = Math.max(0, Math.min(255, Math.round((0.5 + dx / S) * 255)));
-    d[o + 1] = Math.max(0, Math.min(255, Math.round((0.5 + dy / S) * 255)));
-    d[o + 2] = 128; d[o + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  const fe = $("bmap"), url = cv.toDataURL();
-  fe.setAttribute("href", url); fe.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", url);
-  fe.setAttribute("width", w); fe.setAttribute("height", h);
-  $("bdisp").setAttribute("scale", S);
-}
-// 歪んで見える位置をタップしたら、そこに映っている要素を押したことにする
-let remap = false;
-$("glass").addEventListener("click", e => {
-  if (!curveK || remap) return;
-  const g = $("glass").getBoundingClientRect(), hw = g.width / 2, hh = g.height / 2;
-  const x = e.clientX - g.left - hw, y = e.clientY - g.top - hh, r2 = (x / hw) ** 2 + (y / hh) ** 2;
-  const sx = e.clientX + curveK * r2 * x, sy = e.clientY + curveK * r2 * y;
-  const t = document.elementFromPoint(sx, sy);
-  if (!t || t === e.target || !$("glass").contains(t)) return;
-  e.stopPropagation(); e.preventDefault();
-  remap = true; t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: sx, clientY: sy })); remap = false;
-}, true);
-const applyFx = () => { $("dev").classList.toggle("fx", !!PREF.fx); buildBarrel(); };
-const barrelRO = new ResizeObserver(() => buildBarrel()); barrelRO.observe($("glass"));
+const applyFx = () => { $("dev").classList.toggle("fx", !!PREF.fx); };
+// 粒子ノイズを一度だけ作って背景に使う
+(() => { try { const c = document.createElement("canvas"); c.width = c.height = 160; const x = c.getContext("2d"), im = x.createImageData(160, 160);
+  for (let k = 0; k < im.data.length; k += 4) { const v = Math.random() * 255; im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = Math.random() < 0.5 ? 10 : 0; }
+  x.putImageData(im, 0, 0); document.documentElement.style.setProperty("--grain", `url(${c.toDataURL()})`); } catch (e) {} })();
 applyFx();
 CFG.healRule = "cap";
 let party = [...CFG_DEFAULT.party];
@@ -1744,29 +1705,16 @@ const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(MET
 const charOpen = n => isUnlocked(META, "char", n);
 try { const p = JSON.parse(localStorage.getItem("versk-term-party") || "null"); if (Array.isArray(p) && p.length === 3 && p.every(n => PARTY_ALL.some(q => q.name === n) && charOpen(n))) party = p; } catch (e) {}
 
-// ---------- 自前のスクロール(transformで中身を動かす。慣性・ホイール対応) ----------
+// ---------- スクロール(ネイティブ。下に続きがあるかの目印だけ付ける) ----------
 function scroller(outer) {
-  const inner = outer.firstElementChild; let y = 0, v = 0, raf = 0, sy = null, sy0 = 0, ly = 0, lt = 0, moved = false;
-  const max = () => Math.max(0, inner.offsetHeight - outer.clientHeight);
-  const apply = () => { const m = max(); y = Math.max(0, Math.min(m, y)); inner.style.transform = y ? `translate(0,${-Math.round(y)}px)` : ""; outer.classList.toggle("more", m - y > 2); };
-  outer.addEventListener("touchstart", e => { cancelAnimationFrame(raf); sy = ly = e.touches[0].clientY; sy0 = y; lt = performance.now(); v = 0; moved = false; }, { passive: true });
-  outer.addEventListener("touchmove", e => {
-    if (sy == null) return; const cy = e.touches[0].clientY, t = performance.now();
-    if (Math.abs(cy - sy) > 8) moved = true;
-    if (moved) { y = sy0 - (cy - sy); v = (ly - cy) / Math.max(1, t - lt); apply(); }
-    ly = cy; lt = t; e.preventDefault();
-  }, { passive: false });
-  outer.addEventListener("touchend", () => {
-    sy = null; if (!moved) return;
-    const step = () => { if (Math.abs(v) < 0.02) return; y += v * 16; v *= 0.93; apply(); raf = requestAnimationFrame(step); }; step();
-  });
-  outer.addEventListener("click", e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
-  outer.addEventListener("wheel", e => { cancelAnimationFrame(raf); y += e.deltaY; apply(); e.preventDefault(); }, { passive: false });
-  new ResizeObserver(apply).observe(outer); new ResizeObserver(apply).observe(inner);
+  const max = () => Math.max(0, outer.scrollHeight - outer.clientHeight);
+  const mark = () => outer.classList.toggle("more", max() - outer.scrollTop > 2);
+  outer.addEventListener("scroll", mark, { passive: true });
+  new ResizeObserver(mark).observe(outer); new ResizeObserver(mark).observe(outer.firstElementChild);
   return {
-    get y() { return y; }, set y(n) { cancelAnimationFrame(raf); y = n; apply(); },
-    bottom() { cancelAnimationFrame(raf); y = 1e9; apply(); }, top() { cancelAnimationFrame(raf); y = 0; apply(); }, refresh: apply,
-    show(el) { const t = el.offsetTop, b = t + el.offsetHeight, h = outer.clientHeight; if (t < y) y = t - 6; else if (b > y + h) y = b - h + 6; apply(); },
+    get y() { return outer.scrollTop; }, set y(n) { outer.scrollTop = n; mark(); },
+    bottom() { outer.scrollTop = outer.scrollHeight; mark(); }, top() { outer.scrollTop = 0; mark(); }, refresh: mark,
+    show(el) { const t = el.offsetTop, b = t + el.offsetHeight, h = outer.clientHeight; if (t < outer.scrollTop) outer.scrollTop = t - 6; else if (b > outer.scrollTop + h) outer.scrollTop = b - h + 6; mark(); },
   };
 }
 const hudS = scroller($("hudV")), logS = scroller($("logV")), menuS = scroller($("menuV"));
@@ -1829,7 +1777,7 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.2</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.3</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const top = `<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
   if (screen === "battle" && B) {
@@ -1929,7 +1877,7 @@ function title() {
   const sv = savedRun();
   menu("> VERSK", [
     { label: `実績 ${META.unlocked.length}/${UNLOCKS.length}`, sub: "解放条件と記録", go: () => { showMeta(); } },
-    { label: "設定", sub: "画面効果・湾曲・文字送り・戦闘のテンポ", go: settings },
+    { label: "設定", sub: "画面効果・文字送り・戦闘のテンポ", go: settings },
     { label: "出撃", sub: sv ? "新しく始める(保存中の続きは消える)" : "難易度と分隊を選んで出撃", cls: sv ? "" : "main", go: difficulty },
     ...(sv ? [{ label: "続きから ▶", sub: `${sv.members.map(u => u.name).join("・")} / S${sv.stage} ${sv.step >= sv.steps ? "ボス" : `地点${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
   ]);
@@ -1938,9 +1886,7 @@ const TEMPO = { 0: "はやい", 1: "ふつう", 2: "ゆっくり" };
 function settings(keep) {
   menu("> 設定", [
     { label: "◀ 戻る", go: title },
-    { label: `画面効果: ${PREF.fx ? "ON" : "OFF"}`, sub: "光のにじみ・周辺減光・湾曲", go: () => { PREF.fx = !PREF.fx; savePref(); applyFx(); settings(true); } },
-    { label: `湾曲: ${({ 0: "なし", 0.015: "弱", 0.025: "中", 0.04: "強" })[PREF.curve] || "中"}`, sub: "画面越しに見ているような歪み", dis: !PREF.fx,
-      go: () => { PREF.curve = PREF.curve === 0.025 ? 0.04 : PREF.curve === 0.04 ? 0 : PREF.curve === 0 ? 0.015 : 0.025; savePref(); applyFx(); settings(true); } },
+    { label: `画面効果: ${PREF.fx ? "ON" : "OFF"}`, sub: "光のにじみ・周辺減光・映り込み・ちらつき", go: () => { PREF.fx = !PREF.fx; savePref(); applyFx(); settings(true); } },
     { label: `文字送り: ${PREF.speed ? (PREF.speed > 20 ? "ゆっくり" : "ふつう") : "なし"}`, sub: "ログをタップすると早送り", go: () => { PREF.speed = PREF.speed === 14 ? 30 : PREF.speed === 30 ? 0 : 14; savePref(); settings(true); } },
     { label: `戦闘のテンポ: ${TEMPO[PREF.tempo]}`, sub: "攻撃・ガード・デバフを1つずつ見せる間(ま)", go: () => { PREF.tempo = (PREF.tempo + 1) % 3; savePref(); settings(true); } },
   ], keep);
@@ -1978,7 +1924,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.2", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.3", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
