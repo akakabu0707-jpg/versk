@@ -1398,7 +1398,7 @@ class Run {
     this.phase = "map"; this.nodes = this.genNodes(); this.offer = null; this.battle = null; this.event = null;
     this.relics = []; this.quest = null;
     this.frags = 0; this.fragStage = false; this.pendingFrag = false; this.clearType = null;
-    this.lockedRelics = opts.lockedRelics || []; this.bossesKilled = []; this.diff = opts.diff || "silver";
+    this.lockedRelics = opts.lockedRelics || []; this.bossesKilled = []; this.diff = opts.diff || "silver"; this.obsKills = 0;
     this.stats = { battles: 0, elites: 0, skillsGot: 0, upgrades: 0 };
   }
   has(r) { return this.relics.includes(r); }
@@ -1474,6 +1474,7 @@ class Run {
       this.phase = "reward"; return;
     }
     this.stats.battles++;
+    this.obsKills = (this.obsKills || 0) + b.enemies.filter(e => e.hp <= 0 && /^OBS /.test(e.name)).length; // OBSIDIANの兵の撃破数(解放条件用)
     let fragGot = false;
     if (this.pendingFrag) { this.pendingFrag = false; fragGot = this.gainFrag("検問所を突破"); }
     else if (kind === "elite") fragGot = this.gainFrag("強敵から回収");
@@ -1653,22 +1654,25 @@ class Run {
 
 // ===== 実績による解放(周回をまたいで残るのは「解放済みのもの」だけ) =====
 // 条件と解放内容は仮。t = 通算の記録(終わった周回の合計 + 今の周回)
+// cond=表示する条件 / val(t)=今の値 / need=必要な値(両方で進み具合を出す)
+// やり込み用の解放(元ボス・OBSIDIAN)は回数を重ねる条件にしてある。idを変えると、前の条件で解放済みでも解放し直しになる
+const U = (id, kind, key, cond, need, val) => ({ id, kind, key, cond, need, val, test: t => val(t) >= need });
 const UNLOCKS = [
-  { id: "volkRecon", kind: "char", key: "VOLK Recon", cond: "ステージ1のボスを倒す", test: t => t.maxBossStage >= 1 },
-  { id: "argusRecon", kind: "char", key: "ARGUS Recon", cond: "ステージ2のボスを倒す", test: t => t.maxBossStage >= 2 },
-  { id: "hawke", kind: "char", key: "Hawke", cond: "強敵を通算8回倒す", test: t => t.elites >= 8 },
-  { id: "vesna", kind: "char", key: "Vesna", cond: "通算5回出撃する", test: t => t.runs >= 5 },
-  { id: "noor", kind: "char", key: "Noor", cond: "一度脱出に成功する(通常クリア以上)", test: t => t.clears >= 1 },
-  { id: "kodiak", kind: "char", key: "Kodiak", cond: "ステージ3のボスを倒す", test: t => t.maxBossStage >= 3 },
-  { id: "mirash", kind: "char", key: "Mirash", cond: "Mirashを倒す", test: t => t.bosses.includes("northwoods") },
-  { id: "hammer", kind: "char", key: "Hammerhead", cond: "Hammerheadを倒す", test: t => t.bosses.includes("plant7") },
-  { id: "ven", kind: "char", key: "Doktor Ven", cond: "Doktor Venを倒す", test: t => t.bosses.includes("lakeside") },
-  { id: "obsop", kind: "char", key: "OBS Operator", cond: "隠しステージExodus Portにたどり着く", test: t => t.reached4 },
-  { id: "vorne", kind: "char", key: "Commander Vorne", cond: "真のクリア(Commander Vorneを倒す)", test: t => t.trueClears >= 1 },
-  { id: "dogtag", kind: "relic", key: "dogtag", cond: "強敵を通算5回倒す", test: t => t.elites >= 5 },
-  { id: "wallet", kind: "relic", key: "wallet", cond: "通算3回出撃する", test: t => t.runs >= 3 },
-  { id: "holo", kind: "relic", key: "holo", cond: "一度脱出に成功する(通常クリア以上)", test: t => t.clears >= 1 },
-  { id: "rig", kind: "relic", key: "rig", cond: "1回の出撃で通行証の断片を3つ集める", test: t => t.maxFrags >= 3 },
+  U("volkRecon", "char", "VOLK Recon", "ステージ1のボスを倒す", 1, t => t.maxBossStage >= 1 ? 1 : 0),
+  U("argusRecon", "char", "ARGUS Recon", "ステージ2のボスを倒す", 1, t => t.maxBossStage >= 2 ? 1 : 0),
+  U("vesna2", "char", "Vesna", "通算8回出撃する", 8, t => t.runs),
+  U("hawke2", "char", "Hawke", "強敵を通算15回倒す", 15, t => t.elites),
+  U("noor2", "char", "Noor", "脱出に通算3回成功する(通常クリア以上)", 3, t => t.clears),
+  U("kodiak2", "char", "Kodiak", "ステージ3のボスを通算3回倒す", 3, t => t.s3Kills),
+  U("hammer2", "char", "Hammerhead", "Hammerheadを通算10回倒す", 10, t => t.bossKills.plant7 || 0),
+  U("mirash2", "char", "Mirash", "Mirashを通算10回倒す", 10, t => t.bossKills.northwoods || 0),
+  U("ven2", "char", "Doktor Ven", "Doktor Venを通算10回倒す", 10, t => t.bossKills.lakeside || 0),
+  U("obsop2", "char", "OBS Operator", "OBSIDIANの兵を通算60体倒す", 60, t => t.obsKills),
+  U("vorne2", "char", "Commander Vorne", "Commander Vorneを通算10回倒す", 10, t => t.bossKills.exodus || 0),
+  U("dogtag", "relic", "dogtag", "強敵を通算5回倒す", 5, t => t.elites),
+  U("wallet", "relic", "wallet", "通算3回出撃する", 3, t => t.runs),
+  U("holo", "relic", "holo", "一度脱出に成功する(通常クリア以上)", 1, t => t.clears),
+  U("rig", "relic", "rig", "1回の出撃で通行証の断片を3つ集める", 3, t => t.maxFrags),
 ];
 const META_VER = 1;
 // 難易度(名前は仮。シルバーが現在の内容。ゴールド以降は未実装で、解放条件だけ決めてある)
@@ -1682,19 +1686,34 @@ function newMeta() { return { v: META_VER, unlocked: [], done: { runs: 0, elites
 function unlockOf(kind, key) { return UNLOCKS.find(u => u.kind === kind && u.key === key); }
 function isUnlocked(meta, kind, key) { const u = unlockOf(kind, key); return !u || (meta && meta.unlocked.includes(u.id)); }
 function lockedRelics(meta) { return UNLOCKS.filter(u => u.kind === "relic" && !meta.unlocked.includes(u.id)).map(u => u.key); }
+// ボスごとの撃破数(マップのキー→回数)を足し合わせる
+const addKills = (a, b) => { const o = { ...a }; for (const k in b || {}) o[k] = (o[k] || 0) + b[k]; return o; };
+const killsOf = run => { const o = {}; for (const k of run.bossesKilled || []) o[k] = (o[k] || 0) + 1; return o; };
+const s3Of = kills => Object.keys(kills).filter(k => STAGES[2].maps.includes(k)).reduce((a, k) => a + kills[k], 0);
+function metaFix(m) { // 古い記録への項目追加。撃破済みのボスは1回倒したことにする
+  if (!m.done.bossKills) { m.done.bossKills = {}; for (const k of m.bosses || []) m.done.bossKills[k] = 1; }
+  if (m.done.obsKills == null) m.done.obsKills = 0;
+  return m;
+}
 function metaTotals(m) {
-  const c = m.cur || { elites: 0, clear: 0, trueClear: 0 };
-  return { runs: m.done.runs + (m.cur ? 1 : 0), elites: m.done.elites + c.elites, clears: m.done.clears + c.clear, trueClears: m.done.trueClears + c.trueClear, maxBossStage: m.maxBossStage, maxFrags: m.maxFrags, bosses: m.bosses, reached4: !!m.reached4 };
+  metaFix(m);
+  const c = m.cur || { elites: 0, clear: 0, trueClear: 0, kills: {}, obs: 0 };
+  const bossKills = addKills(m.done.bossKills, c.kills);
+  return { bossKills, s3Kills: s3Of(bossKills), obsKills: m.done.obsKills + (c.obs || 0),
+    runs: m.done.runs + (m.cur ? 1 : 0), elites: m.done.elites + c.elites, clears: m.done.clears + c.clear, trueClears: m.done.trueClears + c.trueClear, maxBossStage: m.maxBossStage, maxFrags: m.maxFrags, bosses: m.bosses, reached4: !!m.reached4 };
 }
 // 出撃時に呼ぶ: 前の周回の記録を合計に繰り入れる
 function metaStart(m, run) {
-  if (m.cur && m.cur.seed !== run.seed) { m.done.runs++; m.done.elites += m.cur.elites; m.done.clears += m.cur.clear; m.done.trueClears += m.cur.trueClear; m.cur = null; }
+  metaFix(m);
+  if (m.cur && m.cur.seed !== run.seed) { m.done.runs++; m.done.elites += m.cur.elites; m.done.clears += m.cur.clear; m.done.trueClears += m.cur.trueClear;
+    m.done.bossKills = addKills(m.done.bossKills, m.cur.kills); m.done.obsKills += m.cur.obs || 0; m.cur = null; }
   return metaSync(m, run);
 }
 // 何度呼んでもよい。今の周回の記録を反映し、新しく解放されたものを返す
 function metaSync(m, run) {
   if (!m.cur || m.cur.seed !== run.seed) { if (m.cur) metaStart(m, run); m.cur = { seed: run.seed, elites: 0, clear: 0, trueClear: 0 }; }
-  m.cur.elites = run.stats.elites || 0;
+  metaFix(m);
+  m.cur.elites = run.stats.elites || 0; m.cur.kills = killsOf(run); m.cur.obs = run.obsKills || 0;
   m.cur.clear = run.phase === "clear" ? 1 : 0; m.cur.trueClear = run.clearType === "true" ? 1 : 0;
   for (const k of run.bossesKilled || []) if (!m.bosses.includes(k)) m.bosses.push(k);
   const bossStage = (run.bossesKilled || []).length ? run.bossesKilled.map(k => STAGES.findIndex(s => s.maps.includes(k)) + 1).reduce((a, b) => Math.max(a, b)) : 0;
@@ -1718,7 +1737,7 @@ function saveRun(r) {
     offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, up: !!o.up })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver",
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0,
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -1731,7 +1750,7 @@ function loadRun(str) {
   Object.assign(r, { stage: d.stage, map: d.map, stageAdvance: d.stageAdvance, seed: d.seed, rrs: d.rrs, items: d.items, rub: d.rub, step: d.step, journal: d.journal, phase: d.phase, nodes: d.nodes,
     relics: d.relics, quest: d.quest, med: d.med, apCarry: d.apCarry, stats: d.stats, battleKind: d.battleKind, reward: d.reward, restDone: d.restDone, event: d.event,
     frags: d.frags || 0, fragStage: !!d.fragStage, pendingFrag: !!d.pendingFrag, clearType: d.clearType || null,
-    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver" });
+    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0 });
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   const byId = id => r.members.find(u => u.id === id) || null;
   r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s, up: o.up })) : null;
@@ -1786,7 +1805,7 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
 }
 
 
-if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen };
+if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix };
 
 </script>
 <script>
@@ -1884,7 +1903,7 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.4</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.4.1</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const top = `<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
   if (screen === "battle" && B) {
@@ -2014,7 +2033,7 @@ function squad(keep) {
   if (!keep) print("── 分隊を編成(3人) ──", "head");
   menu(`> 分隊を編成 ${party.length}/3`, [
     { label: "◀ 戻る", go: difficulty },
-    ...PARTY_ALL.map(p => !charOpen(p.name) ? { label: `[×] ${p.name}`, sub: `未解放: ${unlockOf("char", p.name).cond}`, dis: true } : ({ label: `${party.includes(p.name) ? "[■]" : "[ ]"} ${p.name}`, sub: `${p.fac} ${p.role} HP${p.hp}・${p.note}${p.trait ? `・特性「${TRAITS[p.trait].name}」` : ""}`, cls: party.includes(p.name) ? "on" : "",
+    ...PARTY_ALL.map(p => !charOpen(p.name) ? { label: `[×] ${p.name}`, sub: (u => `未解放: ${u.cond}${u.need > 1 ? `(${Math.min(u.val(metaTotals(META)), u.need)}/${u.need})` : ""}`)(unlockOf("char", p.name)), dis: true } : ({ label: `${party.includes(p.name) ? "[■]" : "[ ]"} ${p.name}`, sub: `${p.fac} ${p.role} HP${p.hp}・${p.note}${p.trait ? `・特性「${TRAITS[p.trait].name}」` : ""}`, cls: party.includes(p.name) ? "on" : "",
       go: () => { if (party.includes(p.name)) party = party.filter(x => x !== p.name); else if (party.length < 3) party = PARTY_ALL.map(q => q.name).filter(x => x === p.name || party.includes(x)); else print("3人まで。先に誰かを外す。", "warn"); squad(true); } })),
     { label: party.length === 3 ? "出撃 ▶" : `あと${3 - party.length}人`, sub: savedRun() ? "保存中の続きは消える" : "", cls: "main", dis: party.length !== 3, go: startRun },
   ], keep);
@@ -2022,8 +2041,8 @@ function squad(keep) {
 function showMeta() {
   const t = metaTotals(META);
   print("── 実績 ──", "head");
-  print(`出撃${t.runs} / 脱出${t.clears}(真のクリア${t.trueClears}) / 強敵撃破${t.elites} / 撃破したボス${t.bosses.length}種`, "dim");
-  for (const u of UNLOCKS) { const ok = META.unlocked.includes(u.id); print(`${ok ? "◆" : "◇"} ${u.cond} → ${ok ? unlockName(u) : "???"}`, ok ? "heal" : "dim"); }
+  print(`出撃${t.runs} / 脱出${t.clears}(真のクリア${t.trueClears}) / 強敵撃破${t.elites} / ボス撃破${Object.values(t.bossKills).reduce((a, b) => a + b, 0)}回 / OBSIDIAN撃破${t.obsKills}`, "dim");
+  for (const u of UNLOCKS) { const ok = META.unlocked.includes(u.id), n = Math.min(u.val(t), u.need); print(`${ok ? "◆" : "◇"} ${u.cond}${!ok && u.need > 1 ? `(${n}/${u.need})` : ""} → ${ok ? unlockName(u) : "???"}`, ok ? "heal" : "dim"); }
 }
 function syncMeta() {
   if (!R) return;
@@ -2031,7 +2050,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.4", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.4.1", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
