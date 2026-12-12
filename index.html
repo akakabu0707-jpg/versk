@@ -35,14 +35,17 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 .fx .bar i{box-shadow:0 0 6px color-mix(in srgb,var(--w) 45%,transparent)}
 .fx .en .bar i{box-shadow:0 0 6px color-mix(in srgb,var(--r) 50%,transparent)}
 /* 湾曲: 中身全体をSVGの樽型歪みに通す */
-.glass{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;border-radius:inherit}
+.glass{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:33fr 23fr 44fr;border-radius:inherit}
+/* スクロールは自前(transformで動かす)。iPhoneのSafariは、ネイティブのスクロール領域に湾曲フィルターがかからないため */
+.sv{position:relative;overflow:hidden;min-height:0;touch-action:none}
+.sc{position:relative;will-change:auto}
 .curve .glass{filter:url(#barrel)}
 .fx .crt::after{content:"";position:absolute;inset:0;z-index:6;pointer-events:none;border-radius:inherit;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.6) 100%);animation:flick 5s infinite steps(1)}
 @keyframes flick{0%,100%{opacity:1}47%{opacity:.85}48%{opacity:1}83%{opacity:.93}}
 .crt.shake{animation:shake .35s}
 @keyframes shake{20%{transform:translate(-5px,2px)}40%{transform:translate(4px,-3px)}60%{transform:translate(-3px,1px)}80%{transform:translate(2px,2px)}}
 .dim{color:var(--w2)}.red{color:var(--r)}.cy{color:var(--c)}.yl{color:var(--y)}
-.blink{animation:bl 1s infinite steps(1)}@keyframes bl{50%{opacity:.2}}
+.blink{animation:bl 1s infinite steps(1)}@keyframes bl{50%{visibility:hidden}}
 </style>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <filter id="barrel" x="0" y="0" width="100%" height="100%" filterUnits="objectBoundingBox" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
@@ -53,7 +56,13 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 <div class="dev" id="dev"><div class="crt" id="crt"><div class="glass" id="glass">
 
 <style>
-.hud{flex:none;padding:16px 18px 8px;border-bottom:1px dashed var(--w3);font-size:15px;line-height:1.35}
+.hud{border-bottom:1px dashed var(--w3);font-size:15px;line-height:1.35}
+.hud .sc{padding:12px 18px 8px}
+/* 敵が3体以上: 行を詰める(収まらない分はHUDをスワイプ) */
+.cols.many .u{padding:2px 5px 2px;margin-bottom:1px}
+.cols.many .u.en .x{font-size:12.5px;line-height:1.25}
+/* HUDが収まらないときの目印 */
+.hud.more::after{content:"▼";position:absolute;right:8px;bottom:2px;font-size:12px;color:var(--y);animation:bl 1.2s infinite steps(1);pointer-events:none}
 .hl{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .colh{font-size:12.5px;color:var(--w2);margin-bottom:2px}
@@ -81,19 +90,26 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 .u.guard{animation:grd .8s}
 @keyframes grd{0%,60%{border-color:var(--w)}100%{border-color:transparent}}
 .u.miss{animation:miss .6s}
-@keyframes miss{30%{transform:translateX(6px)}60%{transform:translateX(-4px)}}
+@keyframes miss{30%{left:6px}60%{left:-4px}}
 .u.down{animation:down .9s forwards}
-@keyframes down{0%{opacity:1}30%{opacity:.1}45%{opacity:.8}100%{opacity:.3}}
-.pop{position:absolute;right:6px;top:-2px;font-size:18px;pointer-events:none;animation:pop .9s forwards;z-index:3}
-.pop.h{color:var(--c)}.pop.d{color:var(--w)}.en .pop.d{color:var(--r)}
-@keyframes pop{0%{transform:translateY(6px);opacity:0}20%{opacity:1}100%{transform:translateY(-18px);opacity:0}}
+@keyframes down{0%{visibility:visible}30%{visibility:hidden}45%{visibility:visible}60%{visibility:hidden}75%{visibility:visible}}
+.pop{position:absolute;right:6px;top:-2px;font-size:19px;pointer-events:none;animation:pop 1.1s forwards;z-index:3;--pc:var(--w);color:var(--pc)}
+.pop.h{--pc:var(--c)}.pop.d{--pc:var(--w)}.en .pop.d{--pc:var(--r)}.pop.b{--pc:#c58cff}
+@keyframes pop{0%{top:8px;color:transparent}15%{color:var(--pc)}75%{color:var(--pc)}100%{top:-16px;color:transparent}}
+/* 行動中のキャラ(誰が動いているか)・全体攻撃・デバフ */
+.u.acting{border-color:var(--y);background:rgba(255,215,94,.08)}
+.u .actl{color:var(--y);font-size:12.5px;border:1px solid var(--y);padding:0 3px;margin-right:3px}
+.u .actl.aoe{color:var(--r);border-color:var(--r)}
+.u.debuff{animation:deb .9s steps(2) 2}
+@keyframes deb{50%{border-color:#c58cff;background:rgba(197,140,255,.22)}}
+.u.tgt{border-color:var(--w2)}
 .gmark{font-size:12px;border:1px solid var(--w2);padding:0 3px;margin-left:3px}
 </style>
-<header class="hud" id="hud"></header>
+<header class="hud sv" id="hudV"><div class="sc" id="hud"></div></header>
 
 <style>
-.log{flex:1 1 auto;overflow-y:auto;padding:8px 18px 6px;font-size:17px;overscroll-behavior:contain;scrollbar-width:none}
-.log::-webkit-scrollbar{display:none}
+.log{font-size:17px}
+.log .sc{padding:8px 18px 6px}
 .ln{white-space:pre-wrap;word-break:break-all;min-height:1.45em}
 .ln.old{color:#6f6f6f}
 .ln.head{margin-top:8px;color:var(--y)}.ln.old.head{color:#8c7838}
@@ -101,11 +117,11 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 .ln.heal{color:var(--c)}.ln.old.heal{color:#3a8394}.ln.miss{color:var(--w2)}.ln.sys,.ln.down{color:var(--y)}.ln.old.sys,.ln.old.down{color:#8c7838}.ln.skill{color:#fff}
 .cur::after{content:"█";animation:bl 1s infinite steps(1);margin-left:2px}
 </style>
-<main class="log" id="log" aria-live="polite"></main>
+<main class="log sv" id="logV"><div class="sc" id="log" aria-live="polite"></div></main>
 
 <style>
-.menu{flex:none;max-height:50dvh;overflow-y:auto;padding:6px 18px 24px;display:flex;flex-direction:column;align-items:flex-end;gap:6px;border-top:1px dashed var(--w3);scrollbar-width:none}
-.menu::-webkit-scrollbar{display:none}
+.menu{border-top:1px dashed var(--w3)}
+.menu .sc{min-height:100%;padding:6px 18px 24px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:6px}
 .mt{align-self:flex-end;font-size:14px;color:var(--w2);text-align:right;max-width:100%}
 .ops{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:min(84%,400px)}
 .op{min-height:52px;padding:7px 12px;text-align:right;border:1px solid var(--w2);background:rgba(255,255,255,.04);border-radius:4px;line-height:1.3}
@@ -123,7 +139,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 .op.kb b::before{content:"▶ ";color:var(--y)}
 .keys{align-self:flex-end;font-size:12px;color:var(--w3)}
 </style>
-<nav class="menu" id="menu" aria-label="コマンド"></nav>
+<nav class="menu sv" id="menuV" aria-label="コマンド"><div class="sc" id="menu"></div></nav>
 
 </div></div></div>
 
@@ -245,7 +261,9 @@ class Battle {
     return null;
   }
   // ログ1行。cls は画面側の色分け用(head/hurt/heal/warn/miss/down/skill/deal)
-  say(t, cls = "") { if (!this.silent) this.log.push({ t, cls }); }
+  // by/seq: 画面の演出用(いま誰の行動か)。deb(id): その行で状態異常などをかけられた相手
+  say(t, cls = "") { if (!this.silent) this.log.push({ t, cls, by: this.by || null, seq: this.seq || 0 }); }
+  deb(id) { if (!this.silent && this.log.length) this.log[this.log.length - 1].deb = id; }
   // 直前のログ行に演出を付ける: {k:"hit"|"heal"|"guard"|"miss"|"down"|"shake", id, d, hp}
   fx(o) { if (!this.silent && this.log.length) this.log[this.log.length - 1].fx = o; }
   cost(a) { return a.kind === "skill" ? skOf(a.actor, a.skill).cost : 0; }
@@ -333,7 +351,9 @@ class Battle {
         this.hit({ name: "仕掛け爆弾", side: "ally" }, a.actor, v, false);
         if (a.actor.hp <= 0 || this.result) continue;
       }
+      this.by = a.actor.id; this.seq = (this.seq || 0) + 1;
       this.act(a);
+      this.by = null;
     }
     if (!this.result) this.endTurn();
   }
@@ -348,7 +368,7 @@ class Battle {
     if (victim.guard) return;
     if (this.on("resistStatus", victim)) return;
     const st = STATUSES[kind];
-    if (st && !victim[kind]) { victim[kind] = true; this.say(`${victim.name} は${st.got}`, "warn"); }
+    if (st && !victim[kind]) { victim[kind] = true; this.say(`${victim.name} は${st.got}`, "warn"); this.deb(victim.id); }
   }
   // 回復。fromItem=true はアイテムによる回復で、回復ルールの対象外
   heal(t, v, fromItem) {
@@ -630,7 +650,7 @@ const SKILLS = {
   shield:   { name: "防弾盾", cost: 4, up: { cost: 3 }, tgt: "none", pri: 1, heavy: 1, d: () => "このターン、味方全員への攻撃を肩代わり(被ダメ半減)",
     use: (b, u) => { u.shield = true; b.say(`${u.name} は盾を構えて全員の前に出た`); b.fx({ k: "guard", id: u.id }); } },
   mark:     { name: "マーキング", cost: 1, val: 30, up: { val: 50 }, tgt: "enemy", d: v => `2ターンの間、対象が受けるダメージ+${v}%`,
-    use: (b, u, t, v) => { t.mark = 2; t.markV = v; b.say(`${t.name} にマークを付けた(被ダメ+${v}%)`); } },
+    use: (b, u, t, v) => { t.mark = 2; t.markV = v; b.say(`${t.name} にマークを付けた(被ダメ+${v}%)`); b.deb(t.id); } },
   scout:    { name: "索敵", cost: 2, up: { cost: 1 }, tgt: "none", d: () => "次のターンから2ターン、敵の行動内容をすべて見抜く",
     use: b => { b.scoutLeft = 2; b.say("敵の動きを洗い出した。次のターンから行動が見える"); } },
   suppress: { name: "制圧射撃", cost: 2, val: 10, up: { val: 25 }, tgt: "enemy", pri: 1, d: v => `対象に${v}ダメージ、このターンの行動を最後に回す`,
@@ -1005,7 +1025,7 @@ const ACTIONS = {
       if (a.target.hp <= 0) { b.say(`${u.name} の警棒は空を切った`, "miss"); return; }
       b.say(`${u.name} の警棒!`, "warn");
       const v = b.hit(u, a.target, u.baton + u.bonus, true);
-      if (v && v.side === "ally" && v.hp > 0 && !v.guard) { v.stunNext = true; b.say(`${v.name} は気絶した(次のターン動けない)`, "warn"); }
+      if (v && v.side === "ally" && v.hp > 0 && !v.guard) { v.stunNext = true; b.say(`${v.name} は気絶した(次のターン動けない)`, "warn"); b.deb(v.id); }
     },
     show: (b, a) => ({ t: `警棒!→${a.target.name}`, l: `警棒が${a.target.name}を襲う!${a.actor.baton}+気絶(ガードで防げる)`, warn: 2 }),
     threat: (b, a, u) => a.target === u,
@@ -1026,7 +1046,7 @@ const ACTIONS = {
   lmg: {
     act: (b, u, a) => {
       b.say(`${u.name} の制圧掃射!`, "warn");
-      for (const t of a.targets) if (t.hp > 0) { const v = b.hit(u, t, (18 + u.bonus) * (a.boost || 1), true); if (v && v.side === "ally" && !v.guard && v.hp > 0) { v.supNext = true; b.say(`${v.name} は制圧された(次のターン行動が最後)`, "warn"); } }
+      for (const t of a.targets) if (t.hp > 0) { const v = b.hit(u, t, (18 + u.bonus) * (a.boost || 1), true); if (v && v.side === "ally" && !v.guard && v.hp > 0) { v.supNext = true; b.say(`${v.name} は制圧された(次のターン行動が最後)`, "warn"); b.deb(v.id); } }
     },
     show: (b, a) => ({ t: `制圧掃射${a.boost > 1 ? "×2" : ""}→${a.targets.map(t => t.name).join("・")}`, l: `機関銃で${a.targets.map(t => t.name).join("・")}を制圧射撃。当たると次のターンの行動が最後に回る(ガードで防げる)`, warn: 1 }),
     threat: (b, a, u) => a.targets.includes(u),
@@ -1063,7 +1083,7 @@ const ACTIONS = {
       const t = a.target;
       if (t.guard) { t.guard = false; b.say(`${t.name} のガードが崩された`, "warn"); }
       b.hit(u, t, 10, true);
-      if (t.side === "ally" && t.hp > 0) { t.noGuardNext = true; b.say(`${t.name} は次のターンもガードできない`, "warn"); }
+      if (t.side === "ally" && t.hp > 0) { t.noGuardNext = true; b.say(`${t.name} は次のターンもガードできない`, "warn"); b.deb(t.id); }
     },
     show: (b, a) => ({ t: `閃光弾→${a.target.name}`, l: `${a.target.name}に閃光弾。ガードしていても崩され、次のターンもガードできなくなる`, warn: 1 }),
     threat: (b, a, u) => a.target === u,
@@ -1086,7 +1106,7 @@ const ACTIONS = {
     threat: (b, a, u) => a.target === u,
   },
   jam: {
-    act: (b, u, a) => { if (a.target.hp > 0) { a.target.lockNext = true; b.say(`${u.name} の通信妨害!${a.target.name} は次のターンスキルが使えない`, "warn"); } },
+    act: (b, u, a) => { if (a.target.hp > 0) { a.target.lockNext = true; b.say(`${u.name} の通信妨害!${a.target.name} は次のターンスキルが使えない`, "warn"); b.deb(a.target.id); } },
     show: (b, a) => ({ t: `通信妨害→${a.target.name}`, l: `${a.target.name}の通信を妨害する。次のターン、そのキャラはスキルが使えない`, warn: 1 }),
   },
   spray: {
@@ -1286,7 +1306,7 @@ class Run {
     this.phase = "map"; this.nodes = this.genNodes(); this.offer = null; this.battle = null; this.event = null;
     this.relics = []; this.quest = null;
     this.frags = 0; this.fragStage = false; this.pendingFrag = false; this.clearType = null;
-    this.lockedRelics = opts.lockedRelics || []; this.bossesKilled = [];
+    this.lockedRelics = opts.lockedRelics || []; this.bossesKilled = []; this.diff = opts.diff || "silver";
     this.stats = { battles: 0, elites: 0, skillsGot: 0, upgrades: 0 };
   }
   has(r) { return this.relics.includes(r); }
@@ -1550,6 +1570,13 @@ const UNLOCKS = [
   { id: "rig", kind: "relic", key: "rig", cond: "1回の出撃で通行証の断片を3つ集める", test: t => t.maxFrags >= 3 },
 ];
 const META_VER = 1;
+// 難易度(シルバーが現在の内容。ゴールド以降は未実装で、解放条件だけ決めてある)
+const DIFFS = [
+  { id: "silver", name: "シルバー", desc: "標準の難易度", ready: true },
+  { id: "gold", name: "ゴールド", desc: "敵が強くなる(準備中)", need: "silver", ready: false },
+  { id: "diamond", name: "ダイヤモンド", desc: "さらに上の段階(準備中)", need: "gold", ready: false },
+];
+function diffOpen(m, id) { const d = DIFFS.find(x => x.id === id); return !d.need || !!(m.trueBy && m.trueBy[d.need]); }
 function newMeta() { return { v: META_VER, unlocked: [], done: { runs: 0, elites: 0, clears: 0, trueClears: 0 }, maxBossStage: 0, maxFrags: 0, bosses: [], cur: null }; }
 function unlockOf(kind, key) { return UNLOCKS.find(u => u.kind === kind && u.key === key); }
 function isUnlocked(meta, kind, key) { const u = unlockOf(kind, key); return !u || (meta && meta.unlocked.includes(u.id)); }
@@ -1570,6 +1597,7 @@ function metaSync(m, run) {
   m.cur.clear = run.phase === "clear" ? 1 : 0; m.cur.trueClear = run.clearType === "true" ? 1 : 0;
   for (const k of run.bossesKilled || []) if (!m.bosses.includes(k)) m.bosses.push(k);
   const bossStage = (run.bossesKilled || []).length ? run.bossesKilled.map(k => STAGES.findIndex(s => s.maps.includes(k)) + 1).reduce((a, b) => Math.max(a, b)) : 0;
+  if (run.clearType === "true") { m.trueBy = m.trueBy || {}; m.trueBy[run.diff || "silver"] = true; }
   m.maxBossStage = Math.max(m.maxBossStage, bossStage); m.maxFrags = Math.max(m.maxFrags, run.frags || 0);
   const t = metaTotals(m), fresh = [];
   for (const u of UNLOCKS) if (!m.unlocked.includes(u.id) && u.test(t)) { m.unlocked.push(u.id); fresh.push(u); }
@@ -1588,7 +1616,7 @@ function saveRun(r) {
     offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, up: !!o.up })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [],
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver",
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -1601,7 +1629,7 @@ function loadRun(str) {
   Object.assign(r, { stage: d.stage, map: d.map, stageAdvance: d.stageAdvance, seed: d.seed, rrs: d.rrs, items: d.items, rub: d.rub, step: d.step, journal: d.journal, phase: d.phase, nodes: d.nodes,
     relics: d.relics, quest: d.quest, med: d.med, apCarry: d.apCarry, stats: d.stats, battleKind: d.battleKind, reward: d.reward, restDone: d.restDone, event: d.event,
     frags: d.frags || 0, fragStage: !!d.fragStage, pendingFrag: !!d.pendingFrag, clearType: d.clearType || null,
-    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [] });
+    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver" });
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   const byId = id => r.members.find(u => u.id === id) || null;
   r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s, up: o.up })) : null;
@@ -1656,14 +1684,14 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
 }
 
 
-if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf };
+if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen };
 
 </script>
 <script>
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const PREF = { fx: true, speed: 14, curve: 0.025 };
+const PREF = { fx: true, speed: 14, curve: 0.025, tempo: 1 };
 try { Object.assign(PREF, JSON.parse(localStorage.getItem("versk-term") || "{}")); } catch (e) {}
 const savePref = () => { try { localStorage.setItem("versk-term", JSON.stringify(PREF)); } catch (e) {} };
 // 樽型歪み: 中心からの距離の2乗に比例して外側を読みにいく変位マップを作る
@@ -1716,12 +1744,39 @@ const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(MET
 const charOpen = n => isUnlocked(META, "char", n);
 try { const p = JSON.parse(localStorage.getItem("versk-term-party") || "null"); if (Array.isArray(p) && p.length === 3 && p.every(n => PARTY_ALL.some(q => q.name === n) && charOpen(n))) party = p; } catch (e) {}
 
+// ---------- 自前のスクロール(transformで中身を動かす。慣性・ホイール対応) ----------
+function scroller(outer) {
+  const inner = outer.firstElementChild; let y = 0, v = 0, raf = 0, sy = null, sy0 = 0, ly = 0, lt = 0, moved = false;
+  const max = () => Math.max(0, inner.offsetHeight - outer.clientHeight);
+  const apply = () => { const m = max(); y = Math.max(0, Math.min(m, y)); inner.style.transform = y ? `translate(0,${-Math.round(y)}px)` : ""; outer.classList.toggle("more", m - y > 2); };
+  outer.addEventListener("touchstart", e => { cancelAnimationFrame(raf); sy = ly = e.touches[0].clientY; sy0 = y; lt = performance.now(); v = 0; moved = false; }, { passive: true });
+  outer.addEventListener("touchmove", e => {
+    if (sy == null) return; const cy = e.touches[0].clientY, t = performance.now();
+    if (Math.abs(cy - sy) > 8) moved = true;
+    if (moved) { y = sy0 - (cy - sy); v = (ly - cy) / Math.max(1, t - lt); apply(); }
+    ly = cy; lt = t; e.preventDefault();
+  }, { passive: false });
+  outer.addEventListener("touchend", () => {
+    sy = null; if (!moved) return;
+    const step = () => { if (Math.abs(v) < 0.02) return; y += v * 16; v *= 0.93; apply(); raf = requestAnimationFrame(step); }; step();
+  });
+  outer.addEventListener("click", e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+  outer.addEventListener("wheel", e => { cancelAnimationFrame(raf); y += e.deltaY; apply(); e.preventDefault(); }, { passive: false });
+  new ResizeObserver(apply).observe(outer); new ResizeObserver(apply).observe(inner);
+  return {
+    get y() { return y; }, set y(n) { cancelAnimationFrame(raf); y = n; apply(); },
+    bottom() { cancelAnimationFrame(raf); y = 1e9; apply(); }, top() { cancelAnimationFrame(raf); y = 0; apply(); }, refresh: apply,
+    show(el) { const t = el.offsetTop, b = t + el.offsetHeight, h = outer.clientHeight; if (t < y) y = t - 6; else if (b > y + h) y = b - h + 6; apply(); },
+  };
+}
+const hudS = scroller($("hudV")), logS = scroller($("logV")), menuS = scroller($("menuV"));
+
 // ---------- ログ(1文字ずつ打ち出す。行ごとに演出を呼べる) ----------
 const logEl = $("log"), queue = [];
 let typing = false, skip = false, idleFns = [];
-function print(t, cls = "", on) { queue.push({ t, cls, on }); if (!typing) pump(); }
+function print(t, cls = "", on, wait) { queue.push({ t, cls, on, wait }); if (!typing) pump(); }
 function trim() { while (logEl.children.length > 220) logEl.firstChild.remove(); }
-function toBottom() { logEl.scrollTop = logEl.scrollHeight; }
+function toBottom() { logS.bottom(); }
 function pump() {
   const it = queue.shift();
   if (!it) { typing = false; skip = false; setCursor(); const f = idleFns; idleFns = []; f.forEach(fn => fn()); return; }
@@ -1733,7 +1788,7 @@ function pump() {
   const step = () => {
     if (skip) { d.textContent = it.t; toBottom(); return pump(); }
     i += 2; d.textContent = it.t.slice(0, i); toBottom();
-    if (i < it.t.length) setTimeout(step, PREF.speed); else setTimeout(pump, it.on ? PREF.speed * 9 : PREF.speed * 2);
+    if (i < it.t.length) setTimeout(step, PREF.speed); else setTimeout(pump, it.wait != null ? it.wait : it.on ? PREF.speed * 9 : PREF.speed * 2);
   };
   step();
 }
@@ -1741,11 +1796,12 @@ function whenIdle(fn) { if (!typing && !queue.length) fn(); else idleFns.push(fn
 function flush() { if (typing || queue.length) skip = true; }
 function setCursor() { for (const c of logEl.querySelectorAll(".cur")) c.classList.remove("cur"); const l = logEl.lastElementChild; if (l) l.classList.add("cur"); }
 function ageLog() { for (const c of logEl.children) c.classList.add("old"); }
-logEl.addEventListener("click", flush);
+$("logV").addEventListener("click", flush);
 
 // ---------- 状態 ----------
 let R = null, B = null, screen = "title", sel = [], ci = 0, pending = null, upMode = null, logIdx = 0, playing = false;
 const disp = new Map(); // 演出中に表示するHP(解決結果を1行ずつ反映)
+let actingId = null, actingAoe = false; // 演出中: いま行動しているキャラと、それが全体攻撃か
 const hpOf = u => disp.has(u.id) ? disp.get(u.id) : u.hp;
 const bar = (u) => `<span class="bar"><i style="width:calc(${Math.max(0, hpOf(u)) / u.max * 100}% - 2px)"></i></span>`;
 const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `射撃→${a.target.name}` : a.kind === "guard" ? "ガード"
@@ -1755,28 +1811,31 @@ const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `�
 function unitAlly(u, i) {
   const a = B && sel[i], aimed = B && !B.result && !playing && B.threatened(u);
   const st = [u.stunNow && B && !B.result ? "<span class=red>気絶</span>" : "", u.suppressed && B && !playing ? "<span class=red>制圧</span>" : "", u.bleed ? "<span class=red>出血</span>" : "", u.fract ? "<span class=red>骨折</span>" : "", aimed ? "<span class=red>◆狙</span>" : "", B && !B.result && !playing && u.hp > 0 && u.noGuard ? "<span class=red>ガード不可</span>" : "", B && !B.result && !playing && u.hp > 0 && u.locked ? "<span class=red>スキル封じ</span>" : "", B && !B.result && u.hp > 0 && artilleryOn(B, u) ? "<span class=\"red blink\">砲撃目標</span>" : ""].filter(Boolean).join(" ");
-  const sub = a && !playing ? `<span class="cy">${esc(actText(a))}</span>` : (u.guard && playing ? `<span class="gmark">防御</span>` : "");
+  const act = playing && actingId === u.id;
+  const sub = a && !playing ? `<span class="cy">${esc(actText(a))}</span>` : (act ? `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>` : "") + (u.guard && playing ? `<span class="gmark">防御</span>` : "");
   const cur = B && screen === "battle" && !playing && i === ci && u.hp > 0 && !B.result;
-  return `<div class="u ${hpOf(u) <= 0 ? "dead" : ""} ${cur ? "now" : ""}" data-id="${u.id}"><div class="n"><b>${cur ? "▶" : ""}${esc(u.name)}</b><span>${Math.max(0, hpOf(u))}</span></div>${bar(u)}<div class="x">${st} ${sub}</div></div>`;
+  return `<div class="u ${hpOf(u) <= 0 ? "dead" : ""} ${cur ? "now" : ""} ${act ? "acting" : ""}" data-id="${u.id}"><div class="n"><b>${cur ? "▶" : ""}${esc(u.name)}</b><span>${Math.max(0, hpOf(u))}</span></div>${bar(u)}<div class="x">${st} ${sub}</div></div>`;
 }
 function unitEnemy(e) {
   const its = B.intents.filter(a => a.actor === e);
   let x = "";
   if (hpOf(e) <= 0) x = e.escaped ? "逃走" : "撃破";
+  else if (playing && actingId === e.id) x = `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>`;
+  else if (playing && e.guard) x = `<span class="gmark">防御</span>`;
   else if (its.length && !B.result && !playing) x = its.map(it => { const s = B.intentShort(it); return `<span class="${s.warn === 2 ? "red blink" : s.warn ? "red" : ""}">${esc(s.t)}</span>`; }).join(" / ");
   const extra = (e.mark > 0 && e.hp > 0 ? " <span class=yl>◎</span>" : "") + (e.bonus ? ` 攻+${e.bonus}` : "") + (e.armor > 0 ? ` <span class=dim>装${e.armor}</span>` : "");
-  return `<div class="u en ${hpOf(e) <= 0 ? "dead" : ""}" data-id="${e.id}"><div class="n"><b>${esc(e.name)}</b><span>${Math.max(0, hpOf(e))}</span></div>${bar(e)}<div class="x">${hpOf(e) > 0 && extra ? `<span class="tags">${extra.trim()}</span> ` : ""}${x}</div></div>`;
+  return `<div class="u en ${hpOf(e) <= 0 ? "dead" : ""} ${playing && actingId === e.id ? "acting" : ""}" data-id="${e.id}"><div class="n"><b>${esc(e.name)}</b><span>${Math.max(0, hpOf(e))}</span></div>${bar(e)}<div class="x">${hpOf(e) > 0 && extra ? `<span class="tags">${extra.trim()}</span> ` : ""}${x}</div></div>`;
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.1</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.2</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const top = `<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
   if (screen === "battle" && B) {
     const free = B.ap - sel.reduce((s, a) => s + (a ? B.cost(a) : 0), 0);
     const pips = "■".repeat(Math.max(0, free)) + `<span class="dim">${"▧".repeat(B.ap - free)}${"□".repeat(Math.max(0, B.apMax() - B.ap))}</span>`;
     h.innerHTML = `<div class="hl">${top}<span>AP <span class="pips">${pips}</span></span></div>
-      <div class="cols"><div><div class="colh">味方</div>${B.party.map(unitAlly).join("")}</div>
+      <div class="cols ${B.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${B.party.map(unitAlly).join("")}</div>
       <div><div class="colh e">敵</div>${B.enemies.map(unitEnemy).join("")}</div></div>`;
     return;
   }
@@ -1824,14 +1883,16 @@ function resume() {
 // ---------- メニュー ----------
 let ops = [];
 let kb = -1; // キーボードで選んでいる項目(初期は一番下=親指の位置と同じ)
-function menu(title, list) {
+function menu(title, list, keep) {
+  const prevKb = kb, prevY = menuS.y;
   ops = list;
   if (R && !playing) persist();
   kb = -1; for (let i = list.length - 1; i >= 0; i--) if (!list[i].dis) { kb = i; break; }
+  if (keep && prevKb >= 0 && prevKb < list.length && !list[prevKb].dis) kb = prevKb; // 同じ画面の描き直しでは位置を保つ
   $("menu").innerHTML = `<div class="mt">${esc(title)}</div><div class="ops">${list.map((o, i) =>
     `<button class="op ${o.cls || ""} ${i === kb ? "kb" : ""}" data-i="${i}" ${o.dis ? "disabled" : ""}><b>${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("")}</div>`
     + `<div class="keys">W/S: 選ぶ  Shift: 決定</div>`;
-  $("menu").scrollTop = $("menu").scrollHeight;
+  if (keep) menuS.y = prevY; else menuS.bottom();
   toBottom();
 }
 function moveKb(d) {
@@ -1841,7 +1902,7 @@ function moveKb(d) {
   if (ops[i].dis) return;
   kb = i;
   for (const b of $("menu").querySelectorAll(".op")) b.classList.toggle("kb", +b.dataset.i === kb);
-  const el = $("menu").querySelector(`.op[data-i="${kb}"]`); if (el) el.scrollIntoView({ block: "nearest" });
+  const el = $("menu").querySelector(`.op[data-i="${kb}"]`); if (el) menuS.show(el);
 }
 // キーボード: W/↑で上、S/↓で下、Shift(またはEnter)で決定。ログの早送りはSpace
 document.addEventListener("keydown", e => {
@@ -1858,24 +1919,51 @@ document.addEventListener("keydown", e => {
 });
 $("menu").addEventListener("click", e => {
   const b = e.target.closest(".op"); if (!b || b.disabled) return;
-  const o = ops[+b.dataset.i]; if (!o.keep) flush(); o.go();
+  kb = +b.dataset.i; const o = ops[kb]; if (!o.keep) flush(); o.go();
 });
 
 // ---------- タイトル ----------
 function title() {
-  screen = "title"; R = null; B = null; hud();
+  screen = "title"; R = null; B = null; hud(); hudS.top();
   const sv = savedRun();
-  menu("> 編成を選ぶ(3人)", [
-    { label: `画面効果: ${PREF.fx ? "ON" : "OFF"}`, sub: "光のにじみ・周辺減光・湾曲", go: () => { PREF.fx = !PREF.fx; savePref(); applyFx(); title(); } },
-    { label: `湾曲: ${({ 0: "なし", 0.015: "弱", 0.025: "中", 0.04: "強" })[PREF.curve] || "中"}`, sub: "画面越しに見ているような歪み", dis: !PREF.fx,
-      go: () => { PREF.curve = PREF.curve === 0.025 ? 0.04 : PREF.curve === 0.04 ? 0 : PREF.curve === 0 ? 0.015 : 0.025; savePref(); applyFx(); title(); } },
-    { label: `文字送り: ${PREF.speed ? (PREF.speed > 20 ? "ゆっくり" : "ふつう") : "なし"}`, sub: "ログをタップすると早送り", go: () => { PREF.speed = PREF.speed === 14 ? 30 : PREF.speed === 30 ? 0 : 14; savePref(); title(); } },
-    { label: `実績 ${META.unlocked.length}/${UNLOCKS.length}`, sub: "解放条件と記録", go: showMeta },
-    ...PARTY_ALL.map(p => !charOpen(p.name) ? { label: `[×] ${p.name}`, sub: `未解放: ${unlockOf("char", p.name).cond}`, dis: true } : ({ label: `${party.includes(p.name) ? "[■]" : "[ ]"} ${p.name}`, sub: `${p.fac} ${p.role} HP${p.hp}・${p.note}`, cls: party.includes(p.name) ? "on" : "",
-      go: () => { if (party.includes(p.name)) party = party.filter(x => x !== p.name); else if (party.length < 3) party = PARTY_ALL.map(q => q.name).filter(x => x === p.name || party.includes(x)); else print("3人まで。先に誰かを外す。", "warn"); title(); } })),
-    { label: party.length === 3 ? (sv ? "新しく出撃(保存は消える)" : "出撃 ▶") : `あと${3 - party.length}人`, cls: sv ? "" : "main", dis: party.length !== 3, go: startRun },
+  menu("> VERSK", [
+    { label: `実績 ${META.unlocked.length}/${UNLOCKS.length}`, sub: "解放条件と記録", go: () => { showMeta(); } },
+    { label: "設定", sub: "画面効果・湾曲・文字送り・戦闘のテンポ", go: settings },
+    { label: "出撃", sub: sv ? "新しく始める(保存中の続きは消える)" : "難易度と分隊を選んで出撃", cls: sv ? "" : "main", go: difficulty },
     ...(sv ? [{ label: "続きから ▶", sub: `${sv.members.map(u => u.name).join("・")} / S${sv.stage} ${sv.step >= sv.steps ? "ボス" : `地点${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
   ]);
+}
+const TEMPO = { 0: "はやい", 1: "ふつう", 2: "ゆっくり" };
+function settings(keep) {
+  menu("> 設定", [
+    { label: "◀ 戻る", go: title },
+    { label: `画面効果: ${PREF.fx ? "ON" : "OFF"}`, sub: "光のにじみ・周辺減光・湾曲", go: () => { PREF.fx = !PREF.fx; savePref(); applyFx(); settings(true); } },
+    { label: `湾曲: ${({ 0: "なし", 0.015: "弱", 0.025: "中", 0.04: "強" })[PREF.curve] || "中"}`, sub: "画面越しに見ているような歪み", dis: !PREF.fx,
+      go: () => { PREF.curve = PREF.curve === 0.025 ? 0.04 : PREF.curve === 0.04 ? 0 : PREF.curve === 0 ? 0.015 : 0.025; savePref(); applyFx(); settings(true); } },
+    { label: `文字送り: ${PREF.speed ? (PREF.speed > 20 ? "ゆっくり" : "ふつう") : "なし"}`, sub: "ログをタップすると早送り", go: () => { PREF.speed = PREF.speed === 14 ? 30 : PREF.speed === 30 ? 0 : 14; savePref(); settings(true); } },
+    { label: `戦闘のテンポ: ${TEMPO[PREF.tempo]}`, sub: "攻撃・ガード・デバフを1つずつ見せる間(ま)", go: () => { PREF.tempo = (PREF.tempo + 1) % 3; savePref(); settings(true); } },
+  ], keep);
+}
+let diffSel = "silver";
+function difficulty() {
+  print("── 難易度 ──", "head");
+  menu("> 難易度を選ぶ", [
+    { label: "◀ 戻る", go: title },
+    ...DIFFS.slice().reverse().map(d => {
+      const open = diffOpen(META, d.id), prev = DIFFS.find(x => x.id === d.need);
+      return { label: open ? d.name : `[×] ${d.name}`, sub: !open ? `${prev.name}で真のクリア(Exodus Port突破)で解放` : d.ready ? d.desc : "解放済み・中身は準備中",
+        dis: !open || !d.ready, cls: d.id === "silver" ? "main" : "", go: () => { diffSel = d.id; print(`> ${d.name}`, "sys"); squad(); } };
+    }),
+  ]);
+}
+function squad(keep) {
+  if (!keep) print("── 分隊を編成(3人) ──", "head");
+  menu(`> 分隊を編成 ${party.length}/3`, [
+    { label: "◀ 戻る", go: difficulty },
+    ...PARTY_ALL.map(p => !charOpen(p.name) ? { label: `[×] ${p.name}`, sub: `未解放: ${unlockOf("char", p.name).cond}`, dis: true } : ({ label: `${party.includes(p.name) ? "[■]" : "[ ]"} ${p.name}`, sub: `${p.fac} ${p.role} HP${p.hp}・${p.note}`, cls: party.includes(p.name) ? "on" : "",
+      go: () => { if (party.includes(p.name)) party = party.filter(x => x !== p.name); else if (party.length < 3) party = PARTY_ALL.map(q => q.name).filter(x => x === p.name || party.includes(x)); else print("3人まで。先に誰かを外す。", "warn"); squad(true); } })),
+    { label: party.length === 3 ? "出撃 ▶" : `あと${3 - party.length}人`, sub: savedRun() ? "保存中の続きは消える" : "", cls: "main", dis: party.length !== 3, go: startRun },
+  ], keep);
 }
 function showMeta() {
   const t = metaTotals(META);
@@ -1889,7 +1977,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.1", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.2", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
@@ -1899,7 +1987,7 @@ function boot() {
 // ---------- 連戦 ----------
 function startRun() {
   try { localStorage.setItem("versk-term-party", JSON.stringify(party)); } catch (e) {}
-  R = new Run((Math.random() * 1e9) | 0, party, { lockedRelics: lockedRelics(META) });
+  R = new Run((Math.random() * 1e9) | 0, party, { lockedRelics: lockedRelics(META), diff: diffSel });
   metaStart(META, R); saveMeta();
   ageLog(); print(`── 出撃: ${party.join(" / ")} ──`, "head");
   print("各自スキル1つ。HPと物資は持ち越し。", "dim");
@@ -1953,7 +2041,7 @@ function upgradeOps(done) {
   }
   return list;
 }
-function trader() {
+function trader(keep) {
   if (!R.shop.shown) { R.shop.shown = true; print(`── トレーダー: ${R.shop.who} ──`, "head"); print(TRADERS[R.shop.who] + "。", "dim"); }
   if (upMode === "trader") {
     const gi = R.shop.goods.findIndex(x => x.kind === "upgrade");
@@ -1971,8 +2059,8 @@ function trader() {
     const full = x.kind === "item" && R.items.length >= 5;
     return { label: `${t}  ${x.sold ? "済" : x.price + "cr"}`, sub: d + (full ? "(物資がいっぱい)" : ""),
       dis: x.sold || R.rub < x.price || full || (x.kind === "upgrade" && !R.canUpgrade()),
-      go: () => { if (x.kind === "upgrade") { upMode = "trader"; return trader(); } if (R.buy(i)) print(`> ${t} を購入(-${x.price}cr)`, "sys"); hud(); trader(); } };
-  }), { label: "店を出る ▶", cls: "main", go: () => { R.next(); route(); } }]);
+      go: () => { if (x.kind === "upgrade") { upMode = "trader"; return trader(); } if (R.buy(i)) print(`> ${t} を購入(-${x.price}cr)`, "sys"); hud(); trader(true); } };
+  }), { label: "店を出る ▶", cls: "main", go: () => { R.next(); route(); } }], keep);
 }
 function event() {
   const ev = R.eventView();
@@ -2006,15 +2094,31 @@ function end() {
 
 // ---------- 戦闘 ----------
 function beginBattle() {
-  B = R.battle; screen = "battle"; logIdx = 0; ageLog(); disp.clear();
+  B = R.battle; screen = "battle"; logIdx = 0; ageLog(); disp.clear(); hudS.top();
   const kind = { battle: "戦闘", elite: "強敵", boss: "ボス戦" }[R.battleKind];
   print(`── ${kind}: ${B.enemies.map(e => e.name).join("・")} ──`, "head");
   newTurn();
 }
+const TEMPO_MS = { 0: { line: 110, fx: 330, gap: 160 }, 1: { line: 230, fx: 620, gap: 380 }, 2: { line: 380, fx: 950, gap: 560 } };
 function drainBattleLog() {
+  // 行動ごと(seq)に、何人に当てたかを数える(2人以上なら「全体」)
+  const tg = {};
+  for (let i = logIdx; i < B.log.length; i++) { const l = B.log[i]; if (l.seq && l.fx && l.fx.k === "hit" && l.by) (tg[l.seq] = tg[l.seq] || new Set()).add(l.fx.id); }
+  const T = TEMPO_MS[PREF.tempo] || TEMPO_MS[1];
   for (; logIdx < B.log.length; logIdx++) {
     const l = B.log[logIdx]; if (l.cls === "head") continue;
-    print(l.t, l.cls, l.fx ? (f => () => playFx(f))(l.fx) : null);
+    const nx = B.log[logIdx + 1], last = !nx || nx.seq !== l.seq || nx.by !== l.by;
+    const wait = playing ? (l.fx || l.deb ? T.fx : T.line) + (last && l.by ? T.gap : 0) : null;
+    const aoe = !!(l.seq && tg[l.seq] && tg[l.seq].size >= 2);
+    print(l.t, l.cls, playing ? () => playLine(l, aoe) : (l.fx ? (f => () => playFx(f))(l.fx) : null), wait);
+  }
+}
+function playLine(l, aoe) {
+  if (l.by !== actingId || aoe !== actingAoe) { actingId = l.by; actingAoe = aoe; hud(); }
+  if (l.fx) playFx(l.fx);
+  if (l.deb) {
+    hud(); const el = document.querySelector(`[data-id="${l.deb}"]`);
+    if (el) { el.classList.add("debuff"); const p = document.createElement("span"); p.className = "pop b"; p.textContent = "▼"; el.appendChild(p); }
   }
 }
 function newTurn() {
@@ -2071,7 +2175,7 @@ function execute() {
   print(`── ターン${B.turn} ──`, "head");
   drainBattleLog();
   whenIdle(() => {
-    playing = false; disp.clear();
+    playing = false; disp.clear(); actingId = null; actingAoe = false;
     if (B.result) {
       hud();
       print(B.result === "win" ? `勝利 (${B.turn}ターン)` : "全滅……", B.result === "win" ? "sys" : "warn");
