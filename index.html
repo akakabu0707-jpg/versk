@@ -189,14 +189,16 @@ const spdOf = u => { let s = u.spd; for (const k in STATUSES) if (u[k] && STATUS
 
 // 味方ユニットを作る。skills の先頭が初期スキル、pool は覚えられる候補
 function makeMember(p, allSkills, i) {
-  const m = { ...p, id: "p" + i, side: "ally", max: p.hp, pool: [...p.skills],
+  // 覚えられる候補 = 自分のスキル(固有スキル)+ ロールの汎用スキル(content の ROLE_POOL)
+  const rp = typeof ROLE_POOL !== "undefined" && p.cls ? ROLE_POOL[p.cls] : [];
+  const m = { ...p, id: "p" + i, side: "ally", max: p.hp, pool: [...new Set([...p.skills, ...rp])],
     skills: allSkills ? [...p.skills] : p.skills.slice(0, 1), up: [] };
   for (const k in STATUSES) m[k] = false;
   return m;
 }
 
 // ターンごとにリセットする一時状態(標準メカニクスの旗)
-const TURN_FLAGS = { guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
+const TURN_FLAGS = { cut: 0, parry: false, guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
   counter: 0, buff: 0, staggered: false, dazed: false };
 
 class Battle {
@@ -296,7 +298,7 @@ class Battle {
       if (u.buffNext) { u.buff = Math.max(u.buff || 0, u.buffNext); u.buffNext = 0; } // 前のターンに受けた強化
     }
     for (const k of BATTLE_REFS) this[k] = null;
-    this.smoke = false;
+    this.smoke = false; this.smokeP = 0;
     this.reveal = this.scoutLeft > 0;
     if (this.scoutLeft > 0) this.scoutLeft--;
     this.intents = this.alive(this.enemies).flatMap(e => [].concat(this.plan(e)));
@@ -393,7 +395,7 @@ class Battle {
   // 標準メカニクス(旗が立っていれば効く): 煙幕で外れる / 護衛がかばう(guardOf) / 挑発 / 閃光 / 強化 / よろめき /
   //   反撃の構え / 盾・援護防御 / マーク / 遮蔽 / 逃げ腰 / 遠距離(通常攻撃半減) / 隙 / ガード(+AP) / 装甲 / 照準崩し / 反撃
   hit(src, target, base, single, basic, pierce, o) {
-    if (src.side === "enemy" && this.smoke && this.rand() < 0.5) {
+    if (src.side === "enemy" && this.smoke && this.rand() < (this.smokeP || 0.5)) {
       this.stats.misses++; this.say(`${src.name} の射撃は ${target.name} に外れた(煙幕)`, "miss"); this.fx({ k: "miss", id: target.id }); return null;
     }
     let victim = target, rate = 1, note = "";
@@ -409,6 +411,7 @@ class Battle {
     if (src.buff) { rate *= src.buff; note += "(スティム)"; }
     if (src.staggered) { rate *= 0.5; note += "(よろめき)"; }
     if (victim.counter) { rate *= 0.75; note += "(構え)"; }
+    if (victim.cut > 0) { rate *= 1 - victim.cut; note += "(防護)"; }
     const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
     if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
     else if (target.side === "ally" && shieldTank && shieldTank !== target) {
@@ -418,6 +421,7 @@ class Battle {
     } else if (single && target.coverBy && target.coverBy.hp > 0) {
       victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が援護!)`;
     }
+    if (victim.parry && single && src.side === "enemy") { victim.parry = false; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
     if (victim.side === "ally" && src.side === "enemy" && this.tmod(victim, "dodge", false, { src, single })) {
       this.stats.misses++; this.say(`${victim.name} は ${src.name} の攻撃をかわした`, "miss"); this.fx({ k: "miss", id: victim.id }); return null;
     }
@@ -700,6 +704,49 @@ const SKILLS = {
     use: (b, u) => { for (const e of b.alive(b.foes(u))) { b.hit(u, e, 12, false); if (e.hp > 0) { e.suppressed = true; e.dazed = true; } } b.say("閃光と轟音!敵の動きが止まった", "skill"); b.fx({ k: "shake" }); } },
   trap:     { name: "仕掛け爆弾", cost: 2, val: 30, up: { val: 45 }, tgt: "none", d: v => `次に行動した敵に${v}ダメージ(ターンをまたいで残る)`,
     use: (b, u, t, v) => { b.trap = Math.max(b.trap || 0, v); b.say("仕掛け爆弾を設置した"); } },
+  // ---- ロールの汎用スキル(セッション中に覚える候補。ROLE_POOL で振り分け) ----
+  // アタッカー
+  ricochet:  { name: "跳弾射撃", cost: 3, val: 32, up: { val: 40 }, tgt: "enemy", d: v => `敵単体に${v}。倒したら、残った敵1体に同じダメージ`,
+    use: (b, u, t, v) => { b.hit(u, t, v, true); if (t.hp <= 0) { const n = b.alive(b.foes(u))[0]; if (n) { b.say("弾が跳ねた", "skill"); b.hit(u, n, v, true); } } } },
+  focus:     { name: "狙い澄まし", cost: 1, up: { cost: 0 }, tgt: "none", pri: 1, d: () => "このターン、このキャラの与ダメージ1.5倍(先に動く)",
+    use: (b, u) => { u.buff = Math.max(u.buff || 0, 1.5); b.say(`${u.name} は狙いを澄ませた(与ダメ1.5倍)`, "skill"); } },
+  lacerate:  { name: "裂傷弾", cost: 2, val: 16, up: { val: 22 }, tgt: "enemy", d: v => `敵単体に${v}、3ターンの間ターン終了時に出血で${Math.round(v * 0.6)}ダメージ(重ねると延長)`,
+    use: (b, u, t, v) => { b.hit(u, t, v, true); if (t.hp > 0) { t.lacer = Math.min(6, (t.lacer || 0) + 3); t.lacerV = Math.max(t.lacerV || 0, Math.round(v * 0.6)); b.say(`${t.name} は出血している(${t.lacer}ターン)`); b.deb(t.id); } } },
+  markShot:  { name: "標的射撃", cost: 2, val: 26, up: { val: 34 }, tgt: "enemy", d: v => `敵単体に${v}。マーク中の敵に当てると次のターンのAP+2`,
+    use: (b, u, t, v) => { const mk = t.mark > 0; b.hit(u, t, v, true); if (mk) { b.apNext = (b.apNext || 0) + 2; b.say("標的に命中。次のターンのAP+2", "skill"); } } },
+  pinDown:   { name: "制圧弾幕", cost: 3, val: 12, up: { val: 18 }, tgt: "none", d: v => `敵全体に${v}ダメージ、全員の行動をこのターンの最後に回す`,
+    use: (b, u, t, v) => { for (const e of b.alive(b.foes(u))) { b.hit(u, e, v, false); if (e.hp > 0) e.suppressed = true; } } },
+  // サポーター
+  bandage:   { name: "包帯", cost: 1, val: 15, up: { val: 22 }, tgt: "ally", d: v => `味方単体のHP+${v}、出血を止める`,
+    use: (b, u, t, v) => { t.bleed = false; b.say(`${t.name} のHP+${b.heal(t, v)}`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); }, useful: (b, u, t) => t.bleed || t.hp < t.max - 12 },
+  vestAll:   { name: "防弾板の配布", cost: 3, val: 25, up: { val: 35 }, tgt: "none", pri: 1, d: v => `このターン、味方全員の被ダメージ-${v}%(先に動く)`,
+    use: (b, u, t, v) => { for (const x of b.alive(b.friends(u))) x.cut = Math.max(x.cut || 0, v / 100); b.say(`防弾板を配った(全員の被ダメ-${v}%)`, "skill"); } },
+  adrenaline:{ name: "アドレナリン", cost: 2, val: 10, up: { val: 18 }, tgt: "ally", d: v => `味方単体のHP+${v}。次のターン、その味方の与ダメージ1.5倍`,
+    use: (b, u, t, v) => { t.buffNext = Math.max(t.buffNext || 0, 1.5); b.say(`${t.name} にアドレナリン(HP+${b.heal(t, v)}、次のターン与ダメ1.5倍)`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); } },
+  drone:     { name: "救護ドローン", cost: 3, val: 8, up: { val: 12 }, tgt: "none", d: v => `2ターンの間、ターン終了時に味方全員のHP+${v}`,
+    use: (b, u, t, v) => { for (const x of b.alive(b.friends(u))) { x.regen = Math.max(x.regen || 0, 2); x.regenV = Math.max(x.regenV || 0, v); } b.say("救護ドローンを飛ばした(2ターン)", "heal"); } },
+  morphine:  { name: "モルヒネ", cost: 2, up: { cost: 1 }, tgt: "ally", pri: 1, d: () => "このターン、味方単体の被ダメージ-50%(先に動く)",
+    use: (b, u, t) => { t.cut = Math.max(t.cut || 0, 0.5); b.say(`${t.name} にモルヒネ(被ダメ-50%)`, "heal"); b.fx({ k: "guard", id: t.id }); } },
+  // タンク
+  fortify:   { name: "鉄壁", cost: 1, up: { cost: 0 }, tgt: "none", pri: 1, d: () => "このターン、自分の被ダメージ-50%(先に動く)",
+    use: (b, u) => { u.cut = Math.max(u.cut || 0, 0.5); b.say(`${u.name} は身を固めた(被ダメ-50%)`); b.fx({ k: "guard", id: u.id }); } },
+  vengeance: { name: "報復", cost: 2, val: 15, up: { val: 25 }, tgt: "enemy", d: v => `敵単体に「${v}+自分が失ったHPの40%」ダメージ`,
+    use: (b, u, t, v) => { b.hit(u, t, v + Math.round((u.max - u.hp) * 0.4), true); } },
+  shieldBash:{ name: "盾打ち", cost: 3, val: 28, up: { val: 36 }, tgt: "enemy", pri: 1, d: v => `敵単体に${v}、このターンその敵の攻撃を半減し、行動を最後に回す`,
+    use: (b, u, t, v) => { b.hit(u, t, v, true); if (t.hp > 0) { t.staggered = true; t.suppressed = true; } } },
+  formation: { name: "防御陣形", cost: 3, up: { cost: 2 }, tgt: "none", pri: 1, d: () => "このターン、自分以外の味方全員の被ダメージ-35%(先に動く)",
+    use: (b, u) => { for (const x of b.alive(b.friends(u))) if (x !== u) x.cut = Math.max(x.cut || 0, 0.35); b.say(`${u.name} が陣形を組んだ`, "skill"); b.fx({ k: "guard", id: u.id }); } },
+  parry:     { name: "受け流し", cost: 1, up: { cost: 0 }, tgt: "none", pri: 1, d: () => "このターン、自分が最初に受ける単体攻撃を無効にする(先に動く)",
+    use: (b, u) => { u.parry = true; b.say(`${u.name} は受け流しの構え`); b.fx({ k: "guard", id: u.id }); } },
+  // リコン
+  disrupt:   { name: "照準妨害", cost: 1, up: { cost: 0 }, tgt: "enemy", pri: 1, d: () => "このターン、敵単体の攻撃を30%弱める(先に動く)",
+    use: (b, u, t) => { t.dazed = true; b.say(`${t.name} の照準を乱した`); b.deb(t.id); } },
+  analyze:   { name: "弱点分析", cost: 2, up: { cost: 1 }, tgt: "enemy", d: () => "敵単体の装甲をこの戦闘中ゼロにし、マーク(被ダメ+20%、2ターン)",
+    use: (b, u, t) => { t.armor = 0; t.mark = Math.max(t.mark || 0, 2); t.markV = Math.max(t.markV || 0, 20); b.say(`${t.name} の弱点を見抜いた(装甲0)`, "skill"); b.deb(t.id); } },
+  decoy:     { name: "陽動", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "このターン、敵の攻撃が30%で外れる(煙幕とは重ならない)",
+    use: b => { if (!b.smoke) { b.smoke = true; b.smokeP = 0.3; } b.say("陽動で敵の注意をそらした"); } },
+  spotter:   { name: "観測支援", cost: 1, up: { cost: 0 }, tgt: "other", pri: 1, d: () => "このターン、味方単体の与ダメージ1.3倍(先に動く)",
+    use: (b, u, t) => { t.buff = Math.max(t.buff || 0, 1.3); b.say(`${u.name} が ${t.name} の射撃を観測する(与ダメ1.3倍)`, "skill"); } },
   // ---- 解放キャラの固有スキル ----
   snipe:     { name: "精密狙撃", cost: 3, val: 55, up: { val: 70 }, tgt: "enemy", d: v => `敵単体に${v}ダメージ。装甲を無視`,
     use: (b, u, t, v) => { b.hit(u, t, v, true, false, false, { noArmor: true }); } },
@@ -754,10 +801,19 @@ const TRAITS = {
   plated:     { name: "装甲服", desc: "受けるダメージ-15%", self: { dmgIn: v => v * 0.85 } },
 };
 
+// ---- ロールごとの汎用スキル(セッション中に覚える候補)。各キャラは「自分のスキル + 自分のロールの候補」から覚える ----
+const ROLE_POOL = {
+  assault: ["shot", "headshot", "burst", "scatter", "double", "launcher", "ricochet", "focus", "lacerate", "markShot", "pinDown"],
+  support: ["aid", "cure", "stim", "ammo", "stimAtk", "bandage", "vestAll", "adrenaline", "drone", "morphine"],
+  tank:    ["cover", "shield", "counter", "taunt", "bash", "fortify", "vengeance", "shieldBash", "formation", "parry"],
+  recon:   ["mark", "scout", "suppress", "smoke", "flash", "trap", "disrupt", "analyze", "decoy", "spotter"],
+};
+
 // ---- ターン終了時の題材側の処理(core の endTurn から呼ぶ): 持続治療・毒・味方の砲撃 ----
 function TURN_END(b) {
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(持続治療)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
+    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, e.lacerV, false, false, false, { noArmor: true }); if (e.hp <= 0) continue; }
     if (e.poison > 0) { e.poison--; b.hit({ name: "毒", side: "ally", id: "poison" }, e, e.poisonV, false, false, false, { noArmor: true }); }
     if (e.shellIn > 0 && e.hp > 0) { e.shellIn--; if (e.shellIn === 0) { b.say(`${e.shellBy} の要請した砲弾が着弾!`, "skill"); b.fx({ k: "shake" }); b.hit({ name: "砲撃", side: "ally", id: "shell" }, e, e.shellV, false, false, false, { noArmor: true }); } }
   }
@@ -804,24 +860,24 @@ const RELICS = {
 
 // ---- 味方キャラ(skillsの先頭が初期スキル、残りは道中で覚える候補) ----
 const PARTY_ALL = [
-  { name: "ARGUS Assault", fac: "ARGUS", role: "アタッカー", hp: 100, spd: 9, atk: 22, skills: ["shot", "headshot", "burst"], note: "単体を確実に仕留める" },
-  { name: "ARGUS Support", fac: "ARGUS", role: "サポーター", hp: 80, spd: 13, atk: 15, skills: ["aid", "cure", "stim"], note: "回復と治療" },
-  { name: "ARGUS Tank", fac: "ARGUS", role: "タンク", hp: 135, spd: 6, atk: 17, skills: ["cover", "shield", "counter"], note: "かばって耐える" },
-  { name: "ARGUS Recon", fac: "ARGUS", role: "リコン", hp: 85, spd: 12, atk: 17, skills: ["mark", "scout", "suppress", "smoke"], note: "情報と弱点" },
-  { name: "VOLK Assault", fac: "VOLK", role: "アタッカー", hp: 110, spd: 8, atk: 21, skills: ["scatter", "double", "launcher"], note: "まとめて薙ぎ払う" },
-  { name: "VOLK Support", fac: "VOLK", role: "サポーター", hp: 90, spd: 12, atk: 17, skills: ["ammo", "stimAtk", "aid"], note: "APと火力を配る" },
-  { name: "VOLK Tank", fac: "VOLK", role: "タンク", hp: 145, spd: 5, atk: 19, skills: ["taunt", "bash", "shield"], note: "攻撃を引きつける" },
-  { name: "VOLK Recon", fac: "VOLK", role: "リコン", hp: 95, spd: 11, atk: 18, skills: ["flash", "trap", "mark"], note: "敵の手順を崩す" },
+  { name: "ARGUS Assault", cls: "assault", fac: "ARGUS", role: "アタッカー", hp: 100, spd: 9, atk: 22, skills: ["shot", "headshot", "burst"], note: "単体を確実に仕留める" },
+  { name: "ARGUS Support", cls: "support", fac: "ARGUS", role: "サポーター", hp: 80, spd: 13, atk: 15, skills: ["aid", "cure", "stim"], note: "回復と治療" },
+  { name: "ARGUS Tank", cls: "tank", fac: "ARGUS", role: "タンク", hp: 135, spd: 6, atk: 17, skills: ["cover", "shield", "counter"], note: "かばって耐える" },
+  { name: "ARGUS Recon", cls: "recon", fac: "ARGUS", role: "リコン", hp: 85, spd: 12, atk: 17, skills: ["mark", "scout", "suppress", "smoke"], note: "情報と弱点" },
+  { name: "VOLK Assault", cls: "assault", fac: "VOLK", role: "アタッカー", hp: 110, spd: 8, atk: 21, skills: ["scatter", "double", "launcher"], note: "まとめて薙ぎ払う" },
+  { name: "VOLK Support", cls: "support", fac: "VOLK", role: "サポーター", hp: 90, spd: 12, atk: 17, skills: ["ammo", "stimAtk", "aid"], note: "APと火力を配る" },
+  { name: "VOLK Tank", cls: "tank", fac: "VOLK", role: "タンク", hp: 145, spd: 5, atk: 19, skills: ["taunt", "bash", "shield"], note: "攻撃を引きつける" },
+  { name: "VOLK Recon", cls: "recon", fac: "VOLK", role: "リコン", hp: 95, spd: 11, atk: 18, skills: ["flash", "trap", "mark"], note: "敵の手順を崩す" },
   // ---- 解放キャラ(実績で使えるようになる)。trait = TRAITS のキー ----
-  { name: "Hawke", fac: "ARGUS", role: "狙撃手", hp: 80, spd: 10, atk: 24, trait: "deadeye", skills: ["snipe", "mark", "execute"], note: "マークした獲物を撃ち抜く", named: true },
-  { name: "Noor", fac: "ARGUS", role: "衛生兵", hp: 78, spd: 14, atk: 13, trait: "triage", skills: ["regen", "aid", "revive"], note: "倒れた仲間も立たせる", named: true },
-  { name: "Kodiak", fac: "VOLK", role: "機関銃手", hp: 170, spd: 4, atk: 18, trait: "juggernaut", skills: ["sweep", "brace", "taunt"], note: "遅いが崩れない", named: true },
-  { name: "Vesna", fac: "VOLK", role: "工作員", hp: 88, spd: 15, atk: 16, trait: "ghost", skills: ["knife", "sabotage", "trap"], note: "崩して刺す", named: true },
-  { name: "Hammerhead", fac: "元ボス", role: "破壊者", hp: 150, spd: 9, atk: 21, trait: "berserk", skills: ["swing", "bash", "quake"], note: "傷つくほど重くなる", named: true },
-  { name: "Mirash", fac: "元ボス", role: "狙撃手", hp: 92, spd: 9, atk: 22, trait: "perch", skills: ["silent", "snipe", "smoke"], note: "遠くから確実に削る", named: true },
-  { name: "Doktor Ven", fac: "元ボス", role: "闇医者", hp: 115, spd: 11, atk: 18, trait: "vampire", skills: ["toxin", "transfuse", "aid"], note: "毒と血で戦う", named: true },
-  { name: "Commander Vorne", fac: "元ボス", role: "指揮官", hp: 120, spd: 10, atk: 20, trait: "command", skills: ["order", "rally", "barrage"], note: "味方を動かし、砲撃を呼ぶ", named: true },
-  { name: "OBS Operator", fac: "OBSIDIAN", role: "突入兵", hp: 115, spd: 12, atk: 20, trait: "plated", skills: ["apShot", "entry", "double"], note: "護衛も装甲も抜く", named: true },
+  { name: "Hawke", cls: "assault", fac: "ARGUS", role: "狙撃手", hp: 80, spd: 10, atk: 24, trait: "deadeye", skills: ["snipe", "mark", "execute"], note: "マークした獲物を撃ち抜く", named: true },
+  { name: "Noor", cls: "support", fac: "ARGUS", role: "衛生兵", hp: 78, spd: 14, atk: 13, trait: "triage", skills: ["regen", "aid", "revive"], note: "倒れた仲間も立たせる", named: true },
+  { name: "Kodiak", cls: "tank", fac: "VOLK", role: "機関銃手", hp: 170, spd: 4, atk: 18, trait: "juggernaut", skills: ["sweep", "brace", "taunt"], note: "遅いが崩れない", named: true },
+  { name: "Vesna", cls: "recon", fac: "VOLK", role: "工作員", hp: 88, spd: 15, atk: 16, trait: "ghost", skills: ["knife", "sabotage", "trap"], note: "崩して刺す", named: true },
+  { name: "Hammerhead", cls: "tank", fac: "元ボス", role: "破壊者", hp: 150, spd: 9, atk: 21, trait: "berserk", skills: ["swing", "bash", "quake"], note: "傷つくほど重くなる", named: true },
+  { name: "Mirash", cls: "recon", fac: "元ボス", role: "狙撃手", hp: 92, spd: 9, atk: 22, trait: "perch", skills: ["silent", "snipe", "smoke"], note: "遠くから確実に削る", named: true },
+  { name: "Doktor Ven", cls: "support", fac: "元ボス", role: "闇医者", hp: 115, spd: 11, atk: 18, trait: "vampire", skills: ["toxin", "transfuse", "aid"], note: "毒と血で戦う", named: true },
+  { name: "Commander Vorne", cls: "support", fac: "元ボス", role: "指揮官", hp: 120, spd: 10, atk: 20, trait: "command", skills: ["order", "rally", "barrage"], note: "味方を動かし、砲撃を呼ぶ", named: true },
+  { name: "OBS Operator", cls: "assault", fac: "OBSIDIAN", role: "突入兵", hp: 115, spd: 12, atk: 20, trait: "plated", skills: ["apShot", "entry", "double"], note: "護衛も装甲も抜く", named: true },
 ];
 const SKILL_CAP = 3;
 
@@ -1805,7 +1861,7 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
 }
 
 
-if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix };
+if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix, ROLE_POOL, TRAITS };
 
 </script>
 <script>
@@ -1898,12 +1954,12 @@ function unitEnemy(e) {
   else if (playing && actingId === e.id) x = `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>`;
   else if (playing && e.guard) x = `<span class="gmark">防御</span>`;
   else if (its.length && !B.result && !playing) x = its.map(it => { const s = B.intentShort(it); return `<span class="${s.warn === 2 ? "red blink" : s.warn ? "red" : ""}">${esc(s.t)}</span>`; }).join(" / ");
-  const extra = (e.mark > 0 && e.hp > 0 ? " <span class=yl>◎</span>" : "") + (e.bonus ? ` 攻+${e.bonus}` : "") + (e.armor > 0 ? ` <span class=dim>装${e.armor}</span>` : "") + (e.poison > 0 ? ` <span style="color:#c58cff">毒${e.poison}</span>` : "") + (e.shellIn > 0 ? ` <span class="red blink">砲撃${e.shellIn === 1 ? "着弾" : "予定"}</span>` : "");
+  const extra = (e.mark > 0 && e.hp > 0 ? " <span class=yl>◎</span>" : "") + (e.bonus ? ` 攻+${e.bonus}` : "") + (e.armor > 0 ? ` <span class=dim>装${e.armor}</span>` : "") + (e.poison > 0 ? ` <span style="color:#c58cff">毒${e.poison}</span>` : "") + (e.lacer > 0 ? ` <span class=red>出血${e.lacer}</span>` : "") + (e.shellIn > 0 ? ` <span class="red blink">砲撃${e.shellIn === 1 ? "着弾" : "予定"}</span>` : "");
   return `<div class="u en ${hpOf(e) <= 0 ? "dead" : ""} ${playing && actingId === e.id ? "acting" : ""}" data-id="${e.id}"><div class="n"><b>${esc(e.name)}</b><span>${Math.max(0, hpOf(e))}</span></div>${bar(e)}<div class="x">${hpOf(e) > 0 && extra ? `<span class="tags">${extra.trim()}</span> ` : ""}${x}</div></div>`;
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.4.2</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.5</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const top = `<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
   if (screen === "battle" && B) {
@@ -2050,7 +2106,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.4.2", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.5", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
