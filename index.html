@@ -34,7 +34,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 .fx .bar,.fx .op{box-shadow:0 0 8px color-mix(in srgb,currentColor 16%,transparent),inset 0 0 6px color-mix(in srgb,currentColor 8%,transparent)}
 .fx .bar i{box-shadow:0 0 6px color-mix(in srgb,var(--w) 45%,transparent)}
 .fx .en .bar i{box-shadow:0 0 6px color-mix(in srgb,var(--r) 50%,transparent)}
-.glass{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:33fr 23fr 44fr;border-radius:inherit}
+.glass{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:36fr 20fr 44fr;border-radius:inherit}
 .sv{position:relative;overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .sv::-webkit-scrollbar{display:none}
 .sc{position:relative}
@@ -1903,7 +1903,7 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.4.1</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.4.2</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const top = `<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
   if (screen === "battle" && B) {
@@ -2050,7 +2050,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.4.1", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.4.2", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
