@@ -7,7 +7,7 @@ const P = (f, r) => NEW ? `${f === "U" ? "ARGUS" : "VOLK"} ${r}` : `${r}(${f})`;
 const parties = [[P("U","Assault"), P("U","Support"), P("U","Tank")], [P("B","Assault"), P("B","Support"), P("B","Tank")], [P("U","Recon"), P("B","Recon"), P("U","Assault")], [P("U","Support"), P("B","Tank"), P("B","Recon")]];
 const out = {};
 E.ENCOUNTERS.forEach((enc, ei) => {
-  if (/Zryachiy|Hounds|Vorne|OBSIDIAN/.test(enc.name)) return; // 置き換えたボスは対象外
+  if (/Zryachiy|Hounds|Vorne|OBSIDIAN|新顔/.test(enc.name)) return; // 置き換えたボスは対象外
   parties.forEach((p, pi) => { for (const allSkills of [true, false]) {
     E.CFG.party = p; E.CFG.allSkills = allSkills;
     for (const bot of ["全員攻撃", "軽いスキル連打", "守り重視", "溜めて大技"]) {

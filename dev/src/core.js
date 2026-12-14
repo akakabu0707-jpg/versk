@@ -109,7 +109,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -224,6 +224,15 @@ class Battle {
         this.hit({ name: "仕掛け爆弾", side: "ally" }, a.actor, v, false);
         if (a.actor.hp <= 0 || this.result) continue;
       }
+      if (a.actor.side === "ally" && this.etrap && a.kind !== "wait") {  // 敵の罠: 次に動いた味方に発動(ガードは除く)
+        if (a.kind === "guard") { /* 身構えていれば踏まない */ }
+        else {
+          const v = this.etrap; this.etrap = 0;
+          this.say(`敵の罠が ${a.actor.name} の足元で炸裂!`, "warn"); this.fx({ k: "shake" });
+          this.hit({ name: "敵の罠", side: "enemy", id: "etrap", atk: 0, bonus: 0 }, a.actor, v, false);
+          if (a.actor.hp <= 0 || this.result) continue;
+        }
+      }
       this.by = a.actor.id; this.seq = (this.seq || 0) + 1;
       this.act(a);
       this.by = null;
@@ -275,6 +284,7 @@ class Battle {
     if (src.staggered) { rate *= 0.5; note += "(よろめき)"; }
     if (victim.counter) { rate *= 0.75; note += "(構え)"; }
     if (victim.cut > 0) { rate *= 1 - victim.cut; note += "(防護)"; }
+    if (victim.side === "ally" && src.side === "enemy" && victim.spotted > 0) { rate *= 1.3; note += "(捕捉)"; }
     rate = this.mod(src.side === "ally" ? "dmgOut" : "dmgIn", rate, { src, victim, basic, single }); // レリック
     const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
     if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
@@ -478,7 +488,7 @@ function saveBattle(b) {
   const ref = u => u ? u.id : null;
   const o = {
     enemies: b.enemies.map(plainUnit), intents: b.intents.map(a => ({ ...a, actor: ref(a.actor), target: ref(a.target), targets: a.targets ? a.targets.map(ref) : undefined })),
-    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0,
+    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0,
     apNext: b.apNext || 0, trap: b.trap || 0, taunt: ref(b.taunt),
   };
   for (const k of BATTLE_REFS) o[k] = ref(b[k]);
@@ -494,7 +504,7 @@ function loadBattle(x, members, items, med, relics) {
   for (const k of BATTLE_REFS) b[k] = any(x[k]);
   b.intents = x.intents.map(a => ({ ...a, actor: any(a.actor), target: any(a.target), targets: a.targets ? a.targets.map(any) : undefined }));
   b.startHp = new Map(x.startHp.map(([id, h]) => [any(id), h]));
-  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
+  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, etrap: x.etrap || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
   b.taunt = any(x.taunt);
   return b;
 }

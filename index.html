@@ -250,7 +250,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -365,6 +365,15 @@ class Battle {
         this.hit({ name: "仕掛け爆弾", side: "ally" }, a.actor, v, false);
         if (a.actor.hp <= 0 || this.result) continue;
       }
+      if (a.actor.side === "ally" && this.etrap && a.kind !== "wait") {  // 敵の罠: 次に動いた味方に発動(ガードは除く)
+        if (a.kind === "guard") { /* 身構えていれば踏まない */ }
+        else {
+          const v = this.etrap; this.etrap = 0;
+          this.say(`敵の罠が ${a.actor.name} の足元で炸裂!`, "warn"); this.fx({ k: "shake" });
+          this.hit({ name: "敵の罠", side: "enemy", id: "etrap", atk: 0, bonus: 0 }, a.actor, v, false);
+          if (a.actor.hp <= 0 || this.result) continue;
+        }
+      }
       this.by = a.actor.id; this.seq = (this.seq || 0) + 1;
       this.act(a);
       this.by = null;
@@ -416,6 +425,7 @@ class Battle {
     if (src.staggered) { rate *= 0.5; note += "(よろめき)"; }
     if (victim.counter) { rate *= 0.75; note += "(構え)"; }
     if (victim.cut > 0) { rate *= 1 - victim.cut; note += "(防護)"; }
+    if (victim.side === "ally" && src.side === "enemy" && victim.spotted > 0) { rate *= 1.3; note += "(捕捉)"; }
     rate = this.mod(src.side === "ally" ? "dmgOut" : "dmgIn", rate, { src, victim, basic, single }); // レリック
     const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
     if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
@@ -619,7 +629,7 @@ function saveBattle(b) {
   const ref = u => u ? u.id : null;
   const o = {
     enemies: b.enemies.map(plainUnit), intents: b.intents.map(a => ({ ...a, actor: ref(a.actor), target: ref(a.target), targets: a.targets ? a.targets.map(ref) : undefined })),
-    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0,
+    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0,
     apNext: b.apNext || 0, trap: b.trap || 0, taunt: ref(b.taunt),
   };
   for (const k of BATTLE_REFS) o[k] = ref(b[k]);
@@ -635,7 +645,7 @@ function loadBattle(x, members, items, med, relics) {
   for (const k of BATTLE_REFS) b[k] = any(x[k]);
   b.intents = x.intents.map(a => ({ ...a, actor: any(a.actor), target: any(a.target), targets: a.targets ? a.targets.map(any) : undefined }));
   b.startHp = new Map(x.startHp.map(([id, h]) => [any(id), h]));
-  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
+  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, etrap: x.etrap || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
   b.taunt = any(x.taunt);
   return b;
 }
@@ -830,6 +840,7 @@ const ROLE_POOL = {
 
 // ---- ターン終了時の題材側の処理(core の endTurn から呼ぶ): 持続治療・毒・味方の砲撃 ----
 function TURN_END(b) {
+  for (const u of b.party) if (u.spotted > 0) u.spotted--;
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(持続治療)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
     const dm = b.has("anticoag") ? 1.5 : 1;
@@ -1007,6 +1018,29 @@ const ENEMIES = {
   rex:    { name: "Rex", hp: 380, spd: 10, atk: 23, ai: "rex", aim: "random", boss: true, armor: 170, armorRed: 14, nade: 30 },
   grom:  { name: "Colonel Grom", hp: 420, spd: 9, atk: 26, ai: "grom", aim: "lowhp", boss: true },
   ven:  { name: "Doktor Ven", hp: 440, spd: 11, atk: 26, ai: "ven", aim: "random", boss: true },
+  // ---- v1.7 で追加した通常の敵(18種) ----
+  // ステージ1
+  looter:   { name: "Looter", hp: 70, spd: 13, atk: 10, ai: "looter", aim: "random" },          // APを盗んで逃げる
+  smedic:   { name: "Stray Medic", hp: 75, spd: 10, atk: 11, ai: "smedic", aim: "random" },     // 仲間を治療する
+  dog:      { name: "Feral Dog", hp: 45, spd: 16, atk: 8, ai: "dog", aim: "lowhp" },            // 2回噛みつく(出血)
+  thrower:  { name: "Stray Thrower", hp: 70, spd: 8, atk: 12, ai: "thrower", aim: "random", nade: 16 }, // 火炎瓶(予告→全体)
+  lookout:  { name: "Lookout", hp: 60, spd: 12, atk: 10, ai: "lookout", aim: "random" },        // 放っておくと仲間を呼ぶ
+  brute:    { name: "Stray Brute", hp: 150, spd: 6, atk: 13, ai: "brute", aim: "attacker" },    // 仲間の盾になる
+  // ステージ2
+  preacher: { name: "Zealot Preacher", hp: 100, spd: 9, atk: 14, ai: "preacher", aim: "random" }, // 説教で仲間の攻撃+
+  grenadier:{ name: "VOLK Grenadier", hp: 110, spd: 9, atk: 16, ai: "grenadier", aim: "random", nade: 22 },
+  trapper:  { name: "Stray Trapper", hp: 85, spd: 12, atk: 13, ai: "trapper", aim: "random", etrapV: 24 }, // 次に動いた味方に罠
+  jammer:   { name: "VOLK Jammer", hp: 90, spd: 11, atk: 13, ai: "jammer", aim: "random" },     // 次のターンのAPを減らす
+  bomber:   { name: "Zealot Bomber", hp: 70, spd: 7, atk: 10, ai: "bomber", aim: "random", boom: 34 }, // 予告して自爆
+  smuggler: { name: "Smuggler", hp: 95, spd: 12, atk: 12, ai: "smuggler", aim: "random", loot: 60 },  // 倒せばクレジット、放っておくと逃げる
+  // ステージ3
+  gmedic:   { name: "Garrison Medic", hp: 120, spd: 10, atk: 16, ai: "gmedic", aim: "random", armor: 40, armorRed: 8 },
+  sapper:   { name: "Deserter Sapper", hp: 115, spd: 12, atk: 17, ai: "trapper", aim: "random", etrapV: 34 },
+  riot:     { name: "Garrison Riot", hp: 170, spd: 7, atk: 17, ai: "riot", aim: "attacker", armor: 80, armorRed: 12 },
+  hunter:   { name: "Deserter Hunter", hp: 110, spd: 13, atk: 18, ai: "hunterE", aim: "lowhp" },  // 狙った相手を「捕捉」(被ダメ+30%)
+  // ステージ4
+  obsCtrl:  { name: "OBS Controller", hp: 120, spd: 11, atk: 16, ai: "obsCtrl", aim: "random", armor: 40, armorRed: 8 },
+  sentry:   { name: "OBS Sentry", hp: 170, spd: 3, atk: 18, ai: "sentry", aim: "random", armor: 90, armorRed: 12 },
   // OBSIDIAN: 封鎖部隊の精鋭(Exodus Port)。装甲つき。それぞれ新しい手を1つ持つ
   obsOp:   { name: "OBS Operator", hp: 130, spd: 12, atk: 17, ai: "obsOp", aim: "lowhp", armor: 60, armorRed: 10 },
   obsBr:   { name: "OBS Breacher", hp: 120, spd: 13, atk: 15, ai: "obsBr", aim: "random", armor: 40, armorRed: 8 },
@@ -1085,6 +1119,61 @@ const ENEMY_AI = {
       }
     } },
   volk: { plan: (b, e, t, h) => b.rand() < 0.35 ? { actor: e, kind: "dtap", target: t } : h.shoot() },
+  // ---- v1.7 で追加した敵の行動 ----
+  looter: { plan: (b, e, t, h) => {
+    if (e.stole) { e.fleeing = true; return { actor: e, kind: "flee" }; } // 盗んだら逃げる
+    return b.rand() < 0.55 ? { actor: e, kind: "steal", target: t } : h.shoot();
+  } },
+  smedic: { plan: (b, e, t, h) => {
+    const hurt = b.alive(b.enemies).filter(x => x !== e && x.hp < x.max * 0.6).sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
+    return hurt && b.rand() < 0.75 ? { actor: e, kind: "mend", target: hurt } : h.shoot();
+  } },
+  dog: { plan: (b, e, t) => ({ actor: e, kind: "bite", target: t }) },
+  thrower: { plan: (b, e, t, h) => {
+    if (e.nadeNext) { e.nadeNext = false; return { actor: e, kind: "molotov" }; }
+    if (b.rand() < 0.4) { e.nadeNext = true; return { actor: e, kind: "molotov_prep" }; }
+    return h.shoot();
+  } },
+  lookout: { plan: (b, e, t, h) => {
+    if ((e.calls || 0) < 1 && e.cycle >= 1) { e.cycle++; return { actor: e, kind: "callHelp" }; }
+    e.cycle++; return h.shoot();
+  } },
+  brute: { plan: (b, e, t, h) => b.alive(b.enemies).length > 1 && b.rand() < 0.45 ? { actor: e, kind: "bodyblock" } : h.shoot() },
+  preacher: { plan: (b, e, t, h) => { e.cycle++; return e.cycle % 2 === 1 && b.alive(b.enemies).length > 1 ? { actor: e, kind: "sermon" } : h.shoot(); } },
+  grenadier: { plan: (b, e, t, h) => {
+    if (e.nadeNext) { e.nadeNext = false; return { actor: e, kind: "nade" }; }
+    if (b.rand() < 0.35) { e.nadeNext = true; return { actor: e, kind: "nade_prep" }; }
+    return h.shoot();
+  } },
+  trapper: { plan: (b, e, t, h) => !b.etrap && b.rand() < 0.45 ? { actor: e, kind: "setTrap" } : h.shoot() },
+  jammer: { plan: (b, e, t, h) => b.rand() < 0.4 ? { actor: e, kind: "jamAP" } : h.shoot() },
+  bomber: { plan: (b, e, t) => {
+    if (e.armed) return { actor: e, kind: "boom", target: e.boomT && e.boomT.hp > 0 ? e.boomT : t };
+    e.armed = true; e.boomT = t; return { actor: e, kind: "arm", target: t };
+  } },
+  smuggler: { plan: (b, e, t, h) => {
+    e.cycle++;
+    if (e.cycle >= 3) { e.fleeing = true; return { actor: e, kind: "flee" }; }
+    return b.rand() < 0.5 ? { actor: e, kind: "cover" } : h.shoot();
+  } },
+  gmedic: { plan: (b, e, t, h) => {
+    const hurt = b.alive(b.enemies).filter(x => x.hp < x.max * 0.6).sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
+    return hurt && b.rand() < 0.7 ? { actor: e, kind: "mend", target: hurt, big: 1 } : h.shoot();
+  } },
+  riot: { plan: (b, e, t, h) => {
+    if (b.alive(b.enemies).length > 1 && b.rand() < 0.3) return { actor: e, kind: "shieldwall" };
+    return b.rand() < 0.35 ? { actor: e, kind: "shove", target: t } : h.shoot();
+  } },
+  hunterE: { plan: (b, e, t, h) => {
+    const sp = b.alive(b.foes(e)).find(x => x.spotted > 0);
+    if (!sp && b.rand() < 0.5) return { actor: e, kind: "spot", target: t };
+    return h.shoot(sp || t);
+  } },
+  obsCtrl: { plan: (b, e, t, h) => {
+    const al = b.alive(b.foes(e)).filter(u => !u.lockNext && u.skills && u.skills.length);
+    return al.length && b.rand() < 0.4 ? { actor: e, kind: "jam", target: b.pick(al) } : h.shoot();
+  } },
+  sentry: { plan: (b, e, t, h) => { e.cycle++; return e.cycle % 3 === 0 ? { actor: e, kind: "reload" } : { actor: e, kind: "lmg", targets: h.two() }; } },
   // OBSIDIAN Operator: 4割で貫通射撃(援護防御・盾・挑発を無視)
   obsOp: { plan: (b, e, t, h) => b.rand() < 0.4 ? { actor: e, kind: "pshot", target: t } : h.shoot() },
   // OBSIDIAN Breacher: 35%で閃光弾(相手のガードを崩し、次のターンもガード不能に)
@@ -1314,6 +1403,99 @@ const ACTIONS = {
     act: (b, u) => { const h = Math.min(80, u.max - u.hp); u.hp += h; b.say(`${u.name} が自分に注射を打った(HP+${h})`, "warn"); b.fx({ k: "heal", id: u.id, hp: u.hp }); },
     show: () => ({ t: "自分に注射", l: "自分に強力な注射を打とうとしている(HP+80)", warn: 1 }),
   },
+  // ---- v1.7 で追加した敵の行動 ----
+  steal: {
+    act: (b, u, a) => {
+      if (a.target.hp <= 0) { b.say(`${u.name} は空振りした`, "miss"); return; }
+      const v = b.hit(u, a.target, u.atk + u.bonus, true);
+      if (v) { b.apNext = (b.apNext || 0) - 2; u.stole = true; b.say(`${u.name} が弾薬をかすめ取った(次のターンのAP-2)`, "warn"); }
+    },
+    show: (b, a) => ({ t: `かすめ取り→${a.target.name}`, l: `${a.target.name}から弾薬を盗もうとしている。当たると次のターンのAP-2。盗んだら逃げる`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  mend: {
+    act: (b, u, a) => { if (a.target.hp > 0) { const v = a.big ? 55 : 30, hh = Math.min(v, a.target.max - a.target.hp); a.target.hp += hh; b.say(`${u.name} が ${a.target.name} を手当てした(HP+${hh})`, "warn"); b.fx({ k: "heal", id: a.target.id, hp: a.target.hp }); } },
+    show: (b, a) => ({ t: `治療→${a.target.name}`, l: `${a.target.name}を手当てしようとしている(HP+${a.big ? 55 : 30})`, warn: 1 }),
+  },
+  bite: {
+    act: (b, u, a) => {
+      if (a.target.hp <= 0) { b.say(`${u.name} は獲物を見失った`, "miss"); return; }
+      b.say(`${u.name} が飛びかかった!`, "warn");
+      const v = b.hit(u, a.target, u.atk + u.bonus, true); if (v && v.hp > 0) { const w = b.hit(u, v, u.atk + u.bonus, true); if (w && b.rand() < 0.35) b.inflict(w, "bleed"); }
+    },
+    show: (b, a) => ({ t: `噛みつき×2→${a.target.name}`, l: `${a.target.name}に2回噛みつく(出血することがある)`, warn: 0 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  molotov_prep: {
+    act: (b, u) => b.say(`${u.name} が火炎瓶に火をつけた!`, "warn"),
+    show: () => ({ t: "火炎瓶に点火", l: "火炎瓶に火をつけた。次のターンに全体攻撃(出血することがある)", warn: 1 }),
+  },
+  molotov: {
+    act: (b, u) => { b.say(`${u.name} の火炎瓶!`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) { const v = b.hit(u, t, u.nade + u.bonus, false); if (v && b.rand() < 0.3) b.inflict(v, "bleed"); } },
+    show: (b, a) => ({ t: "火炎瓶!全体", l: `火炎瓶が飛んでくる!全体に${a.actor.nade}`, warn: 2 }),
+  },
+  callHelp: {
+    act: (b, u) => {
+      u.calls = (u.calls || 0) + 1;
+      const d = ENEMIES.strayW, id = "e" + b.enemies.length;
+      b.enemies.push({ ...d, id, side: "enemy", max: d.hp, bonus: 0, cycle: 0, mark: 0, markV: 0, armorMax: 0, name: "Stray(応援)" });
+      b.say(`${u.name} の呼び声で、Strayが駆けつけた`, "warn");
+    },
+    show: () => ({ t: "仲間を呼ぶ", l: "このターンの行動で仲間(Stray)を1体呼ぶ。行動する前に倒せば呼ばれない", warn: 1 }),
+  },
+  bodyblock: {
+    pri: (b, a) => a.actor.side === "enemy" ? 2 : undefined,
+    act: (b, u) => { for (const x of b.alive(b.enemies)) if (x !== u) x.cut = Math.max(x.cut || 0, 0.3); b.say(`${u.name} が仲間の前に立ちはだかった(仲間の被ダメ-30%)`, "warn"); b.fx({ k: "guard", id: u.id }); },
+    show: () => ({ t: "仲間をかばう", l: "このターン、自分以外の敵が受けるダメージ-30%。先に動く", warn: 1 }),
+  },
+  sermon: {
+    act: (b, u) => { for (const x of b.alive(b.enemies)) if (x !== u) x.bonus += 5; b.say(`${u.name} の説教が響く(仲間の攻撃+5)`, "warn"); },
+    show: () => ({ t: "説教(仲間の攻撃+)", l: "説教で仲間を奮い立たせる。自分以外の敵の攻撃+5(戦闘中ずっと)", warn: 1 }),
+  },
+  setTrap: {
+    act: (b, u) => { b.etrap = Math.max(b.etrap || 0, u.etrapV + u.bonus); b.say(`${u.name} が足元に罠を仕掛けた(次に動いた味方が踏む。ガードなら踏まない)`, "warn"); },
+    show: (b, a) => ({ t: "罠を仕掛ける", l: `罠を仕掛ける。このあと最初に動いた味方(ガード以外)が${a.actor.etrapV}ダメージ`, warn: 1 }),
+  },
+  jamAP: {
+    act: (b, u) => { b.apNext = (b.apNext || 0) - 2; b.say(`${u.name} の妨害電波!次のターンのAP-2`, "warn"); },
+    show: () => ({ t: "妨害電波(AP-2)", l: "妨害電波を出す。次のターン、こちらのAPが2減る", warn: 1 }),
+  },
+  arm: {
+    act: (b, u, a) => b.say(`${u.name} が爆薬のスイッチに手をかけた!(狙いは ${a.target.name})`, "warn"),
+    show: (b, a) => ({ t: `自爆準備→${a.target.name}`, l: `次のターンに${a.target.name}めがけて自爆する(${a.actor.boom}ダメージ+周りにも)。先に倒せば止められる`, warn: 2 }),
+  },
+  boom: {
+    act: (b, u, a) => {
+      b.say(`${u.name} が自爆した!`, "warn"); b.fx({ k: "shake" });
+      if (a.target.hp > 0) b.hit(u, a.target, u.boom + u.bonus, true);
+      for (const x of b.alive(b.foes(u))) if (x !== a.target) b.hit(u, x, Math.round((u.boom + u.bonus) * 0.3), false);
+      u.hp = 0; b.fx({ k: "down", id: u.id, hp: 0 });
+    },
+    show: (b, a) => ({ t: `自爆!→${a.target.name}`, l: `${a.target.name}めがけて自爆する!`, warn: 2 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  shieldwall: {
+    pri: (b, a) => a.actor.side === "enemy" ? 2 : undefined,
+    act: (b, u) => { for (const x of b.alive(b.enemies)) x.cut = Math.max(x.cut || 0, x === u ? 0.2 : 0.4); b.say(`${u.name} が盾の壁を作った(仲間の被ダメ-40%)`, "warn"); b.fx({ k: "guard", id: u.id }); },
+    show: () => ({ t: "盾の壁", l: "このターン、敵全員の被ダメージを減らす(仲間-40%・自分-20%)。先に動く", warn: 1 }),
+  },
+  shove: {
+    act: (b, u, a) => {
+      if (a.target.hp <= 0) { b.say(`${u.name} の突き飛ばしは空を切った`, "miss"); return; }
+      const t = a.target; if (t.guard) { t.guard = false; b.say(`${t.name} のガードが崩された`, "warn"); }
+      b.hit(u, t, u.atk + u.bonus, true);
+    },
+    show: (b, a) => ({ t: `盾で突き飛ばし→${a.target.name}`, l: `${a.target.name}を盾で突き飛ばす。ガードしていても崩される`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  spot: {
+    act: (b, u, a) => { if (a.target.hp > 0) { a.target.spotted = 2; b.say(`${u.name} が ${a.target.name} を捕捉した(2ターン、敵からの被ダメ+30%)`, "warn"); b.deb(a.target.id); } },
+    show: (b, a) => ({ t: `捕捉→${a.target.name}`, l: `${a.target.name}を捕捉する。2ターンの間、敵から受けるダメージ+30%`, warn: 1 }),
+  },
+  reload: {
+    act: (b, u) => b.say(`${u.name} は給弾している`),
+    show: () => ({ t: "給弾中", l: "給弾中で攻撃してこない", warn: 0 }),
+  },
   pshot: {
     act: (b, u, a) => {
       if (a.target.hp <= 0) { b.say(`${u.name} の射撃は空振り`, "miss"); return; }
@@ -1392,6 +1574,12 @@ const ENCOUNTERS = [
   { name: "Deserter 2体(GL予告)", ids: ["deserter", "deserter"] },
   { name: "ボス Commander Vorne(Exodus Port)", ids: ["vorne", "shieldman", "gunner"] },
   { name: "OBSIDIAN 3人(貫通・閃光・狙撃)", ids: ["obsOp", "obsBr", "obsMk"] },
+  { name: "S1新顔: Looter・Dog・Lookout", ids: ["looter", "dog", "lookout"] },
+  { name: "S1新顔: Thrower・Brute・Medic", ids: ["thrower", "brute", "smedic"] },
+  { name: "S2新顔: Preacher・Grenadier・Trapper", ids: ["preacher", "grenadier", "trapper"] },
+  { name: "S2新顔: Jammer・Bomber・Smuggler", ids: ["jammer", "bomber", "smuggler"] },
+  { name: "S3新顔: Medic・Sapper・Riot・Hunter", ids: ["gmedic", "sapper", "riot", "hunter"] },
+  { name: "S4新顔: Controller・Sentry", ids: ["obsCtrl", "sentry", "obsOp"] },
 ];
 
 // ---- 簡易ボット(決め打ちの戦い方。先読みボットの数手先の読みにも使う) ----
@@ -1513,22 +1701,22 @@ const MAPS = {
 };
 const STAGES = [
   { maps: ["harbor", "mainst", "oldtown"], scale: { hp: 1, atk: 1 }, steps: RUN_STEPS,
-    early: [["strayW"], ["strayW", "strayW"], ["strayS"]],
-    late: [["strayT", "strayT", "strayT"], ["stray"], ["strayS", "vet"], ["sniper", "strayW"]],
-    elite: [["argus", "argus"], ["argusH"], ["argus", "sniper"]] },
+    early: [["strayW"], ["strayW", "strayW"], ["strayS"], ["dog"], ["looter"], ["strayW", "dog"]],
+    late: [["strayT", "strayT", "strayT"], ["stray"], ["strayS", "vet"], ["sniper", "strayW"], ["thrower", "strayW"], ["brute", "strayT"], ["smedic", "strayS"], ["lookout", "strayW", "dog"]],
+    elite: [["argus", "argus"], ["argusH"], ["argus", "sniper"], ["brute", "argus"], ["argus", "smedic"]] },
   { maps: ["northwoods", "plant7", "ringmall"], scale: { hp: 1.22, atk: 1.12 }, steps: RUN_STEPS,
-    early: [["volk"], ["strayS", "strayS"], ["zealot"]],
-    late: [["volk", "strayW"], ["zealot", "zealot"], ["argus", "volk"], ["sniper", "volk"], ["strayT", "strayT", "vet"]],
-    elite: [["volk", "volk"], ["argusH", "strayS"], ["zealot", "zealot", "zealot"]] },
+    early: [["volk"], ["strayS", "strayS"], ["zealot"], ["grenadier"], ["jammer", "strayW"], ["smuggler"], ["dog", "dog", "looter"]],
+    late: [["volk", "strayW"], ["zealot", "zealot"], ["argus", "volk"], ["sniper", "volk"], ["strayT", "strayT", "vet"], ["preacher", "zealot"], ["trapper", "volk"], ["bomber", "volk"], ["grenadier", "strayS"], ["jammer", "zealot"]],
+    elite: [["volk", "volk"], ["argusH", "strayS"], ["zealot", "zealot", "zealot"], ["preacher", "zealot", "strayW"], ["grenadier", "volk"], ["bomber", "trapper", "strayS"]] },
   { maps: ["northcape", "oldbase", "lakeside"], scale: { hp: 1.42, atk: 1.24 }, steps: RUN_STEPS,
-    early: [["garrison"], ["deserter"], ["volk", "strayS"]],
-    late: [["garrison", "strayS"], ["deserter", "deserter"], ["volk", "argus"], ["zealot", "zealot"], ["garrison", "sniper"]],
-    elite: [["garrison", "garrison"], ["deserter", "deserter", "strayS"], ["argusH", "sniper"]] },
+    early: [["garrison"], ["deserter"], ["volk", "strayS"], ["sapper"], ["hunter"], ["gmedic", "strayS"]],
+    late: [["garrison", "strayS"], ["deserter", "deserter"], ["volk", "argus"], ["zealot", "zealot"], ["garrison", "sniper"], ["riot", "deserter"], ["gmedic", "garrison"], ["hunter", "sniper"], ["sapper", "deserter"], ["bomber", "garrison"]],
+    elite: [["garrison", "garrison"], ["deserter", "deserter", "strayS"], ["argusH", "sniper"], ["riot", "gmedic", "strayS"], ["hunter", "hunter", "sapper"]] },
   // ステージ4(隠し): 断片が3つ揃ったときだけ進める。短い(4地点)代わりに敵は全員OBSIDIAN
   { maps: ["exodus"], scale: { hp: 1.7, atk: 1.5 }, steps: 4, secret: true,
-    early: [["obsOp", "obsBr"], ["obsBr", "garrison"], ["obsMk", "obsOp"]],
-    late: [["obsMk", "obsOp", "obsBr"], ["obsOp", "obsOp", "obsMk"], ["obsBr", "obsBr", "obsMk"]],
-    elite: [["obsOp", "obsBr", "obsMk"], ["obsOp", "obsOp", "obsBr"]] },
+    early: [["obsOp", "obsBr"], ["obsBr", "garrison"], ["obsMk", "obsOp"], ["obsCtrl", "obsOp"], ["sentry", "obsBr"]],
+    late: [["obsMk", "obsOp", "obsBr"], ["obsOp", "obsOp", "obsMk"], ["obsBr", "obsBr", "obsMk"], ["obsCtrl", "obsMk", "obsOp"], ["sentry", "obsOp", "obsBr"]],
+    elite: [["obsOp", "obsBr", "obsMk"], ["obsOp", "obsOp", "obsBr"], ["sentry", "obsCtrl", "obsOp"]] },
 ];
 const LAST_STAGE = 3;          // ここのボスを倒せば通常クリア
 const TRUE_STAGE = STAGES.length; // ここのボスを倒せば真のクリア
@@ -1649,6 +1837,8 @@ class Run {
     if (this.pendingFrag) { this.pendingFrag = false; fragGot = this.gainFrag("検問所を突破"); }
     else if (kind === "elite") fragGot = this.gainFrag("強敵から回収");
     let rub = (kind === "elite" ? 100 + Math.floor(this.rand() * 30) : 45 + Math.floor(this.rand() * 30));
+    const sl = b.enemies.filter(e => e.loot && e.hp <= 0 && !e.escaped).reduce((x, e) => x + e.loot, 0); // 密輸人などを倒した分
+    if (sl) { rub += sl; }
     if (this.has("lootbag")) rub = Math.round(rub * 1.3);
     if (this.has("coins")) rub += 15;
     if (this.has("contract")) rub *= 2;
@@ -2083,7 +2273,7 @@ const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `�
 // ---------- HUD(左=味方、右=敵 / 戦闘外は右に所持品とレリック) ----------
 function unitAlly(u, i) {
   const a = B && sel[i], aimed = B && !B.result && !playing && B.threatened(u);
-  const st = [u.stunNow && B && !B.result ? "<span class=red>気絶</span>" : "", u.suppressed && B && !playing ? "<span class=red>制圧</span>" : "", u.bleed ? "<span class=red>出血</span>" : "", u.fract ? "<span class=red>骨折</span>" : "", aimed ? "<span class=red>◆狙</span>" : "", B && !B.result && !playing && u.hp > 0 && u.noGuard ? "<span class=red>ガード不可</span>" : "", B && !B.result && !playing && u.hp > 0 && u.locked ? "<span class=red>スキル封じ</span>" : "", B && !B.result && u.hp > 0 && artilleryOn(B, u) ? "<span class=\"red blink\">砲撃目標</span>" : ""].filter(Boolean).join(" ");
+  const st = [u.stunNow && B && !B.result ? "<span class=red>気絶</span>" : "", u.suppressed && B && !playing ? "<span class=red>制圧</span>" : "", u.bleed ? "<span class=red>出血</span>" : "", u.fract ? "<span class=red>骨折</span>" : "", aimed ? "<span class=red>◆狙</span>" : "", B && !B.result && !playing && u.hp > 0 && u.noGuard ? "<span class=red>ガード不可</span>" : "", B && !B.result && !playing && u.hp > 0 && u.locked ? "<span class=red>スキル封じ</span>" : "", B && !B.result && u.hp > 0 && artilleryOn(B, u) ? "<span class=\"red blink\">砲撃目標</span>" : "", B && !B.result && u.hp > 0 && u.spotted > 0 ? "<span class=red>捕捉</span>" : ""].filter(Boolean).join(" ");
   const act = playing && actingId === u.id;
   const sub = a && !playing ? `<span class="cy">${esc(actText(a))}</span>` : (act ? `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>` : "") + (u.guard && playing ? `<span class="gmark">防御</span>` : "");
   const cur = B && screen === "battle" && !playing && i === ci && u.hp > 0 && !B.result;
@@ -2101,7 +2291,7 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.7</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.8</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `${R.diff && R.diff !== "silver" ? `<span class="red">${dn.name}</span>` : ""}<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
@@ -2250,7 +2440,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.7", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.8", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
@@ -2414,6 +2604,7 @@ function newTurn() {
   sel = B.party.map(u => u.hp > 0 && u.stunNow ? { actor: u, kind: "wait" } : null); pending = null;
   for (const u of B.party) if (u.hp > 0 && u.stunNow) print(`${u.name} は気絶していて、このターンは動けない`, "warn");
   for (const u of B.party) if (u.hp > 0 && u.suppressed) print(`${u.name} は制圧されている(行動が最後に回る)`, "warn");
+  if (B.etrap) print(`足元に敵の罠がある(${B.etrap}ダメージ)。ガード以外で最初に動いた味方が踏む`, "warn");
   for (const u of B.party) if (u.hp > 0 && u.noGuard) print(`${u.name} は閃光の影響でこのターンはガードできない`, "warn");
   for (const u of B.party) if (u.hp > 0 && u.locked) print(`${u.name} は通信妨害でこのターンはスキルが使えない`, "warn");
   ci = nextIdx(-1);

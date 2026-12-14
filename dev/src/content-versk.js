@@ -188,6 +188,7 @@ const ROLE_POOL = {
 
 // ---- ターン終了時の題材側の処理(core の endTurn から呼ぶ): 持続治療・毒・味方の砲撃 ----
 function TURN_END(b) {
+  for (const u of b.party) if (u.spotted > 0) u.spotted--;
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(持続治療)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
     const dm = b.has("anticoag") ? 1.5 : 1;
@@ -365,6 +366,29 @@ const ENEMIES = {
   rex:    { name: "Rex", hp: 380, spd: 10, atk: 23, ai: "rex", aim: "random", boss: true, armor: 170, armorRed: 14, nade: 30 },
   grom:  { name: "Colonel Grom", hp: 420, spd: 9, atk: 26, ai: "grom", aim: "lowhp", boss: true },
   ven:  { name: "Doktor Ven", hp: 440, spd: 11, atk: 26, ai: "ven", aim: "random", boss: true },
+  // ---- v1.7 で追加した通常の敵(18種) ----
+  // ステージ1
+  looter:   { name: "Looter", hp: 70, spd: 13, atk: 10, ai: "looter", aim: "random" },          // APを盗んで逃げる
+  smedic:   { name: "Stray Medic", hp: 75, spd: 10, atk: 11, ai: "smedic", aim: "random" },     // 仲間を治療する
+  dog:      { name: "Feral Dog", hp: 45, spd: 16, atk: 8, ai: "dog", aim: "lowhp" },            // 2回噛みつく(出血)
+  thrower:  { name: "Stray Thrower", hp: 70, spd: 8, atk: 12, ai: "thrower", aim: "random", nade: 16 }, // 火炎瓶(予告→全体)
+  lookout:  { name: "Lookout", hp: 60, spd: 12, atk: 10, ai: "lookout", aim: "random" },        // 放っておくと仲間を呼ぶ
+  brute:    { name: "Stray Brute", hp: 150, spd: 6, atk: 13, ai: "brute", aim: "attacker" },    // 仲間の盾になる
+  // ステージ2
+  preacher: { name: "Zealot Preacher", hp: 100, spd: 9, atk: 14, ai: "preacher", aim: "random" }, // 説教で仲間の攻撃+
+  grenadier:{ name: "VOLK Grenadier", hp: 110, spd: 9, atk: 16, ai: "grenadier", aim: "random", nade: 22 },
+  trapper:  { name: "Stray Trapper", hp: 85, spd: 12, atk: 13, ai: "trapper", aim: "random", etrapV: 24 }, // 次に動いた味方に罠
+  jammer:   { name: "VOLK Jammer", hp: 90, spd: 11, atk: 13, ai: "jammer", aim: "random" },     // 次のターンのAPを減らす
+  bomber:   { name: "Zealot Bomber", hp: 70, spd: 7, atk: 10, ai: "bomber", aim: "random", boom: 34 }, // 予告して自爆
+  smuggler: { name: "Smuggler", hp: 95, spd: 12, atk: 12, ai: "smuggler", aim: "random", loot: 60 },  // 倒せばクレジット、放っておくと逃げる
+  // ステージ3
+  gmedic:   { name: "Garrison Medic", hp: 120, spd: 10, atk: 16, ai: "gmedic", aim: "random", armor: 40, armorRed: 8 },
+  sapper:   { name: "Deserter Sapper", hp: 115, spd: 12, atk: 17, ai: "trapper", aim: "random", etrapV: 34 },
+  riot:     { name: "Garrison Riot", hp: 170, spd: 7, atk: 17, ai: "riot", aim: "attacker", armor: 80, armorRed: 12 },
+  hunter:   { name: "Deserter Hunter", hp: 110, spd: 13, atk: 18, ai: "hunterE", aim: "lowhp" },  // 狙った相手を「捕捉」(被ダメ+30%)
+  // ステージ4
+  obsCtrl:  { name: "OBS Controller", hp: 120, spd: 11, atk: 16, ai: "obsCtrl", aim: "random", armor: 40, armorRed: 8 },
+  sentry:   { name: "OBS Sentry", hp: 170, spd: 3, atk: 18, ai: "sentry", aim: "random", armor: 90, armorRed: 12 },
   // OBSIDIAN: 封鎖部隊の精鋭(Exodus Port)。装甲つき。それぞれ新しい手を1つ持つ
   obsOp:   { name: "OBS Operator", hp: 130, spd: 12, atk: 17, ai: "obsOp", aim: "lowhp", armor: 60, armorRed: 10 },
   obsBr:   { name: "OBS Breacher", hp: 120, spd: 13, atk: 15, ai: "obsBr", aim: "random", armor: 40, armorRed: 8 },
@@ -443,6 +467,61 @@ const ENEMY_AI = {
       }
     } },
   volk: { plan: (b, e, t, h) => b.rand() < 0.35 ? { actor: e, kind: "dtap", target: t } : h.shoot() },
+  // ---- v1.7 で追加した敵の行動 ----
+  looter: { plan: (b, e, t, h) => {
+    if (e.stole) { e.fleeing = true; return { actor: e, kind: "flee" }; } // 盗んだら逃げる
+    return b.rand() < 0.55 ? { actor: e, kind: "steal", target: t } : h.shoot();
+  } },
+  smedic: { plan: (b, e, t, h) => {
+    const hurt = b.alive(b.enemies).filter(x => x !== e && x.hp < x.max * 0.6).sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
+    return hurt && b.rand() < 0.75 ? { actor: e, kind: "mend", target: hurt } : h.shoot();
+  } },
+  dog: { plan: (b, e, t) => ({ actor: e, kind: "bite", target: t }) },
+  thrower: { plan: (b, e, t, h) => {
+    if (e.nadeNext) { e.nadeNext = false; return { actor: e, kind: "molotov" }; }
+    if (b.rand() < 0.4) { e.nadeNext = true; return { actor: e, kind: "molotov_prep" }; }
+    return h.shoot();
+  } },
+  lookout: { plan: (b, e, t, h) => {
+    if ((e.calls || 0) < 1 && e.cycle >= 1) { e.cycle++; return { actor: e, kind: "callHelp" }; }
+    e.cycle++; return h.shoot();
+  } },
+  brute: { plan: (b, e, t, h) => b.alive(b.enemies).length > 1 && b.rand() < 0.45 ? { actor: e, kind: "bodyblock" } : h.shoot() },
+  preacher: { plan: (b, e, t, h) => { e.cycle++; return e.cycle % 2 === 1 && b.alive(b.enemies).length > 1 ? { actor: e, kind: "sermon" } : h.shoot(); } },
+  grenadier: { plan: (b, e, t, h) => {
+    if (e.nadeNext) { e.nadeNext = false; return { actor: e, kind: "nade" }; }
+    if (b.rand() < 0.35) { e.nadeNext = true; return { actor: e, kind: "nade_prep" }; }
+    return h.shoot();
+  } },
+  trapper: { plan: (b, e, t, h) => !b.etrap && b.rand() < 0.45 ? { actor: e, kind: "setTrap" } : h.shoot() },
+  jammer: { plan: (b, e, t, h) => b.rand() < 0.4 ? { actor: e, kind: "jamAP" } : h.shoot() },
+  bomber: { plan: (b, e, t) => {
+    if (e.armed) return { actor: e, kind: "boom", target: e.boomT && e.boomT.hp > 0 ? e.boomT : t };
+    e.armed = true; e.boomT = t; return { actor: e, kind: "arm", target: t };
+  } },
+  smuggler: { plan: (b, e, t, h) => {
+    e.cycle++;
+    if (e.cycle >= 3) { e.fleeing = true; return { actor: e, kind: "flee" }; }
+    return b.rand() < 0.5 ? { actor: e, kind: "cover" } : h.shoot();
+  } },
+  gmedic: { plan: (b, e, t, h) => {
+    const hurt = b.alive(b.enemies).filter(x => x.hp < x.max * 0.6).sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
+    return hurt && b.rand() < 0.7 ? { actor: e, kind: "mend", target: hurt, big: 1 } : h.shoot();
+  } },
+  riot: { plan: (b, e, t, h) => {
+    if (b.alive(b.enemies).length > 1 && b.rand() < 0.3) return { actor: e, kind: "shieldwall" };
+    return b.rand() < 0.35 ? { actor: e, kind: "shove", target: t } : h.shoot();
+  } },
+  hunterE: { plan: (b, e, t, h) => {
+    const sp = b.alive(b.foes(e)).find(x => x.spotted > 0);
+    if (!sp && b.rand() < 0.5) return { actor: e, kind: "spot", target: t };
+    return h.shoot(sp || t);
+  } },
+  obsCtrl: { plan: (b, e, t, h) => {
+    const al = b.alive(b.foes(e)).filter(u => !u.lockNext && u.skills && u.skills.length);
+    return al.length && b.rand() < 0.4 ? { actor: e, kind: "jam", target: b.pick(al) } : h.shoot();
+  } },
+  sentry: { plan: (b, e, t, h) => { e.cycle++; return e.cycle % 3 === 0 ? { actor: e, kind: "reload" } : { actor: e, kind: "lmg", targets: h.two() }; } },
   // OBSIDIAN Operator: 4割で貫通射撃(援護防御・盾・挑発を無視)
   obsOp: { plan: (b, e, t, h) => b.rand() < 0.4 ? { actor: e, kind: "pshot", target: t } : h.shoot() },
   // OBSIDIAN Breacher: 35%で閃光弾(相手のガードを崩し、次のターンもガード不能に)
@@ -672,6 +751,99 @@ const ACTIONS = {
     act: (b, u) => { const h = Math.min(80, u.max - u.hp); u.hp += h; b.say(`${u.name} が自分に注射を打った(HP+${h})`, "warn"); b.fx({ k: "heal", id: u.id, hp: u.hp }); },
     show: () => ({ t: "自分に注射", l: "自分に強力な注射を打とうとしている(HP+80)", warn: 1 }),
   },
+  // ---- v1.7 で追加した敵の行動 ----
+  steal: {
+    act: (b, u, a) => {
+      if (a.target.hp <= 0) { b.say(`${u.name} は空振りした`, "miss"); return; }
+      const v = b.hit(u, a.target, u.atk + u.bonus, true);
+      if (v) { b.apNext = (b.apNext || 0) - 2; u.stole = true; b.say(`${u.name} が弾薬をかすめ取った(次のターンのAP-2)`, "warn"); }
+    },
+    show: (b, a) => ({ t: `かすめ取り→${a.target.name}`, l: `${a.target.name}から弾薬を盗もうとしている。当たると次のターンのAP-2。盗んだら逃げる`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  mend: {
+    act: (b, u, a) => { if (a.target.hp > 0) { const v = a.big ? 55 : 30, hh = Math.min(v, a.target.max - a.target.hp); a.target.hp += hh; b.say(`${u.name} が ${a.target.name} を手当てした(HP+${hh})`, "warn"); b.fx({ k: "heal", id: a.target.id, hp: a.target.hp }); } },
+    show: (b, a) => ({ t: `治療→${a.target.name}`, l: `${a.target.name}を手当てしようとしている(HP+${a.big ? 55 : 30})`, warn: 1 }),
+  },
+  bite: {
+    act: (b, u, a) => {
+      if (a.target.hp <= 0) { b.say(`${u.name} は獲物を見失った`, "miss"); return; }
+      b.say(`${u.name} が飛びかかった!`, "warn");
+      const v = b.hit(u, a.target, u.atk + u.bonus, true); if (v && v.hp > 0) { const w = b.hit(u, v, u.atk + u.bonus, true); if (w && b.rand() < 0.35) b.inflict(w, "bleed"); }
+    },
+    show: (b, a) => ({ t: `噛みつき×2→${a.target.name}`, l: `${a.target.name}に2回噛みつく(出血することがある)`, warn: 0 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  molotov_prep: {
+    act: (b, u) => b.say(`${u.name} が火炎瓶に火をつけた!`, "warn"),
+    show: () => ({ t: "火炎瓶に点火", l: "火炎瓶に火をつけた。次のターンに全体攻撃(出血することがある)", warn: 1 }),
+  },
+  molotov: {
+    act: (b, u) => { b.say(`${u.name} の火炎瓶!`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) { const v = b.hit(u, t, u.nade + u.bonus, false); if (v && b.rand() < 0.3) b.inflict(v, "bleed"); } },
+    show: (b, a) => ({ t: "火炎瓶!全体", l: `火炎瓶が飛んでくる!全体に${a.actor.nade}`, warn: 2 }),
+  },
+  callHelp: {
+    act: (b, u) => {
+      u.calls = (u.calls || 0) + 1;
+      const d = ENEMIES.strayW, id = "e" + b.enemies.length;
+      b.enemies.push({ ...d, id, side: "enemy", max: d.hp, bonus: 0, cycle: 0, mark: 0, markV: 0, armorMax: 0, name: "Stray(応援)" });
+      b.say(`${u.name} の呼び声で、Strayが駆けつけた`, "warn");
+    },
+    show: () => ({ t: "仲間を呼ぶ", l: "このターンの行動で仲間(Stray)を1体呼ぶ。行動する前に倒せば呼ばれない", warn: 1 }),
+  },
+  bodyblock: {
+    pri: (b, a) => a.actor.side === "enemy" ? 2 : undefined,
+    act: (b, u) => { for (const x of b.alive(b.enemies)) if (x !== u) x.cut = Math.max(x.cut || 0, 0.3); b.say(`${u.name} が仲間の前に立ちはだかった(仲間の被ダメ-30%)`, "warn"); b.fx({ k: "guard", id: u.id }); },
+    show: () => ({ t: "仲間をかばう", l: "このターン、自分以外の敵が受けるダメージ-30%。先に動く", warn: 1 }),
+  },
+  sermon: {
+    act: (b, u) => { for (const x of b.alive(b.enemies)) if (x !== u) x.bonus += 5; b.say(`${u.name} の説教が響く(仲間の攻撃+5)`, "warn"); },
+    show: () => ({ t: "説教(仲間の攻撃+)", l: "説教で仲間を奮い立たせる。自分以外の敵の攻撃+5(戦闘中ずっと)", warn: 1 }),
+  },
+  setTrap: {
+    act: (b, u) => { b.etrap = Math.max(b.etrap || 0, u.etrapV + u.bonus); b.say(`${u.name} が足元に罠を仕掛けた(次に動いた味方が踏む。ガードなら踏まない)`, "warn"); },
+    show: (b, a) => ({ t: "罠を仕掛ける", l: `罠を仕掛ける。このあと最初に動いた味方(ガード以外)が${a.actor.etrapV}ダメージ`, warn: 1 }),
+  },
+  jamAP: {
+    act: (b, u) => { b.apNext = (b.apNext || 0) - 2; b.say(`${u.name} の妨害電波!次のターンのAP-2`, "warn"); },
+    show: () => ({ t: "妨害電波(AP-2)", l: "妨害電波を出す。次のターン、こちらのAPが2減る", warn: 1 }),
+  },
+  arm: {
+    act: (b, u, a) => b.say(`${u.name} が爆薬のスイッチに手をかけた!(狙いは ${a.target.name})`, "warn"),
+    show: (b, a) => ({ t: `自爆準備→${a.target.name}`, l: `次のターンに${a.target.name}めがけて自爆する(${a.actor.boom}ダメージ+周りにも)。先に倒せば止められる`, warn: 2 }),
+  },
+  boom: {
+    act: (b, u, a) => {
+      b.say(`${u.name} が自爆した!`, "warn"); b.fx({ k: "shake" });
+      if (a.target.hp > 0) b.hit(u, a.target, u.boom + u.bonus, true);
+      for (const x of b.alive(b.foes(u))) if (x !== a.target) b.hit(u, x, Math.round((u.boom + u.bonus) * 0.3), false);
+      u.hp = 0; b.fx({ k: "down", id: u.id, hp: 0 });
+    },
+    show: (b, a) => ({ t: `自爆!→${a.target.name}`, l: `${a.target.name}めがけて自爆する!`, warn: 2 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  shieldwall: {
+    pri: (b, a) => a.actor.side === "enemy" ? 2 : undefined,
+    act: (b, u) => { for (const x of b.alive(b.enemies)) x.cut = Math.max(x.cut || 0, x === u ? 0.2 : 0.4); b.say(`${u.name} が盾の壁を作った(仲間の被ダメ-40%)`, "warn"); b.fx({ k: "guard", id: u.id }); },
+    show: () => ({ t: "盾の壁", l: "このターン、敵全員の被ダメージを減らす(仲間-40%・自分-20%)。先に動く", warn: 1 }),
+  },
+  shove: {
+    act: (b, u, a) => {
+      if (a.target.hp <= 0) { b.say(`${u.name} の突き飛ばしは空を切った`, "miss"); return; }
+      const t = a.target; if (t.guard) { t.guard = false; b.say(`${t.name} のガードが崩された`, "warn"); }
+      b.hit(u, t, u.atk + u.bonus, true);
+    },
+    show: (b, a) => ({ t: `盾で突き飛ばし→${a.target.name}`, l: `${a.target.name}を盾で突き飛ばす。ガードしていても崩される`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  spot: {
+    act: (b, u, a) => { if (a.target.hp > 0) { a.target.spotted = 2; b.say(`${u.name} が ${a.target.name} を捕捉した(2ターン、敵からの被ダメ+30%)`, "warn"); b.deb(a.target.id); } },
+    show: (b, a) => ({ t: `捕捉→${a.target.name}`, l: `${a.target.name}を捕捉する。2ターンの間、敵から受けるダメージ+30%`, warn: 1 }),
+  },
+  reload: {
+    act: (b, u) => b.say(`${u.name} は給弾している`),
+    show: () => ({ t: "給弾中", l: "給弾中で攻撃してこない", warn: 0 }),
+  },
   pshot: {
     act: (b, u, a) => {
       if (a.target.hp <= 0) { b.say(`${u.name} の射撃は空振り`, "miss"); return; }
@@ -750,6 +922,12 @@ const ENCOUNTERS = [
   { name: "Deserter 2体(GL予告)", ids: ["deserter", "deserter"] },
   { name: "ボス Commander Vorne(Exodus Port)", ids: ["vorne", "shieldman", "gunner"] },
   { name: "OBSIDIAN 3人(貫通・閃光・狙撃)", ids: ["obsOp", "obsBr", "obsMk"] },
+  { name: "S1新顔: Looter・Dog・Lookout", ids: ["looter", "dog", "lookout"] },
+  { name: "S1新顔: Thrower・Brute・Medic", ids: ["thrower", "brute", "smedic"] },
+  { name: "S2新顔: Preacher・Grenadier・Trapper", ids: ["preacher", "grenadier", "trapper"] },
+  { name: "S2新顔: Jammer・Bomber・Smuggler", ids: ["jammer", "bomber", "smuggler"] },
+  { name: "S3新顔: Medic・Sapper・Riot・Hunter", ids: ["gmedic", "sapper", "riot", "hunter"] },
+  { name: "S4新顔: Controller・Sentry", ids: ["obsCtrl", "sentry", "obsOp"] },
 ];
 
 // ---- 簡易ボット(決め打ちの戦い方。先読みボットの数手先の読みにも使う) ----

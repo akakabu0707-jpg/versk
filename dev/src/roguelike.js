@@ -29,22 +29,22 @@ const MAPS = {
 };
 const STAGES = [
   { maps: ["harbor", "mainst", "oldtown"], scale: { hp: 1, atk: 1 }, steps: RUN_STEPS,
-    early: [["strayW"], ["strayW", "strayW"], ["strayS"]],
-    late: [["strayT", "strayT", "strayT"], ["stray"], ["strayS", "vet"], ["sniper", "strayW"]],
-    elite: [["argus", "argus"], ["argusH"], ["argus", "sniper"]] },
+    early: [["strayW"], ["strayW", "strayW"], ["strayS"], ["dog"], ["looter"], ["strayW", "dog"]],
+    late: [["strayT", "strayT", "strayT"], ["stray"], ["strayS", "vet"], ["sniper", "strayW"], ["thrower", "strayW"], ["brute", "strayT"], ["smedic", "strayS"], ["lookout", "strayW", "dog"]],
+    elite: [["argus", "argus"], ["argusH"], ["argus", "sniper"], ["brute", "argus"], ["argus", "smedic"]] },
   { maps: ["northwoods", "plant7", "ringmall"], scale: { hp: 1.22, atk: 1.12 }, steps: RUN_STEPS,
-    early: [["volk"], ["strayS", "strayS"], ["zealot"]],
-    late: [["volk", "strayW"], ["zealot", "zealot"], ["argus", "volk"], ["sniper", "volk"], ["strayT", "strayT", "vet"]],
-    elite: [["volk", "volk"], ["argusH", "strayS"], ["zealot", "zealot", "zealot"]] },
+    early: [["volk"], ["strayS", "strayS"], ["zealot"], ["grenadier"], ["jammer", "strayW"], ["smuggler"], ["dog", "dog", "looter"]],
+    late: [["volk", "strayW"], ["zealot", "zealot"], ["argus", "volk"], ["sniper", "volk"], ["strayT", "strayT", "vet"], ["preacher", "zealot"], ["trapper", "volk"], ["bomber", "volk"], ["grenadier", "strayS"], ["jammer", "zealot"]],
+    elite: [["volk", "volk"], ["argusH", "strayS"], ["zealot", "zealot", "zealot"], ["preacher", "zealot", "strayW"], ["grenadier", "volk"], ["bomber", "trapper", "strayS"]] },
   { maps: ["northcape", "oldbase", "lakeside"], scale: { hp: 1.42, atk: 1.24 }, steps: RUN_STEPS,
-    early: [["garrison"], ["deserter"], ["volk", "strayS"]],
-    late: [["garrison", "strayS"], ["deserter", "deserter"], ["volk", "argus"], ["zealot", "zealot"], ["garrison", "sniper"]],
-    elite: [["garrison", "garrison"], ["deserter", "deserter", "strayS"], ["argusH", "sniper"]] },
+    early: [["garrison"], ["deserter"], ["volk", "strayS"], ["sapper"], ["hunter"], ["gmedic", "strayS"]],
+    late: [["garrison", "strayS"], ["deserter", "deserter"], ["volk", "argus"], ["zealot", "zealot"], ["garrison", "sniper"], ["riot", "deserter"], ["gmedic", "garrison"], ["hunter", "sniper"], ["sapper", "deserter"], ["bomber", "garrison"]],
+    elite: [["garrison", "garrison"], ["deserter", "deserter", "strayS"], ["argusH", "sniper"], ["riot", "gmedic", "strayS"], ["hunter", "hunter", "sapper"]] },
   // ステージ4(隠し): 断片が3つ揃ったときだけ進める。短い(4地点)代わりに敵は全員OBSIDIAN
   { maps: ["exodus"], scale: { hp: 1.7, atk: 1.5 }, steps: 4, secret: true,
-    early: [["obsOp", "obsBr"], ["obsBr", "garrison"], ["obsMk", "obsOp"]],
-    late: [["obsMk", "obsOp", "obsBr"], ["obsOp", "obsOp", "obsMk"], ["obsBr", "obsBr", "obsMk"]],
-    elite: [["obsOp", "obsBr", "obsMk"], ["obsOp", "obsOp", "obsBr"]] },
+    early: [["obsOp", "obsBr"], ["obsBr", "garrison"], ["obsMk", "obsOp"], ["obsCtrl", "obsOp"], ["sentry", "obsBr"]],
+    late: [["obsMk", "obsOp", "obsBr"], ["obsOp", "obsOp", "obsMk"], ["obsBr", "obsBr", "obsMk"], ["obsCtrl", "obsMk", "obsOp"], ["sentry", "obsOp", "obsBr"]],
+    elite: [["obsOp", "obsBr", "obsMk"], ["obsOp", "obsOp", "obsBr"], ["sentry", "obsCtrl", "obsOp"]] },
 ];
 const LAST_STAGE = 3;          // ここのボスを倒せば通常クリア
 const TRUE_STAGE = STAGES.length; // ここのボスを倒せば真のクリア
@@ -165,6 +165,8 @@ class Run {
     if (this.pendingFrag) { this.pendingFrag = false; fragGot = this.gainFrag("検問所を突破"); }
     else if (kind === "elite") fragGot = this.gainFrag("強敵から回収");
     let rub = (kind === "elite" ? 100 + Math.floor(this.rand() * 30) : 45 + Math.floor(this.rand() * 30));
+    const sl = b.enemies.filter(e => e.loot && e.hp <= 0 && !e.escaped).reduce((x, e) => x + e.loot, 0); // 密輸人などを倒した分
+    if (sl) { rub += sl; }
     if (this.has("lootbag")) rub = Math.round(rub * 1.3);
     if (this.has("coins")) rub += 15;
     if (this.has("contract")) rub *= 2;
