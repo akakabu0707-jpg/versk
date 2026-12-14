@@ -107,7 +107,7 @@ class Run {
     if (!n) return; // 古い画面のボタンが押された場合
     const sd = this.stageDef;
     if (n.type === "battle") return this.startBattle(this.pick(this.step < 3 ? sd.early : sd.late), "battle");
-    if (n.type === "elite") return this.startBattle(this.pick(sd.elite), "elite");
+    if (n.type === "elite") { const ids = this.pick(sd.elite); return this.startBattle(diffMods(this.diff).eliteExtra && this.stage >= diffMods(this.diff).eliteExtra ? [...ids, this.pick(sd.early)[0]] : ids, "elite"); }
     if (n.type === "boss") return this.startBattle(MAPS[this.map].boss, "boss");
     if (n.type === "trader") return this.openTrader(n.who);
     if (n.type === "event") return this.openEvent();
@@ -116,7 +116,7 @@ class Run {
   startBattle(ids, kind) {
     const names = { battle: "戦闘", elite: "強敵", boss: "ボス" };
     this.battleKind = kind;
-    this.battle = new Battle({ name: names[kind], ids }, (this.rand() * 1e9) | 0, { members: this.members, items: this.items, med: this.med, relics: this.relics, startAp: this.apCarry || 0, scale: this.stageDef.scale });
+    this.battle = new Battle({ name: names[kind], ids }, (this.rand() * 1e9) | 0, { members: this.members, items: this.items, med: this.med, relics: this.relics, startAp: this.apCarry || 0, scale: this.stageDef.scale, diff: diffMods(this.diff).hp ? diffMods(this.diff) : null });
     this.apCarry = 0;
     this.phase = "battle";
   }
@@ -126,7 +126,7 @@ class Run {
     if (this.has("rig")) this.apCarry = Math.floor(b.ap / 2);
     if (b.result === "lose") { this.phase = "over"; this.note(`ステージ${this.stage}の${this.step >= this.steps ? "ボス戦" : (this.step + 1) + "地点目"}で全滅`); return; }
     for (const u of this.members) if (u.hp <= 0) { u.hp = 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
-    const ah = this.has("radio") ? 0.3 : CFG.afterHeal;
+    const ah = (this.has("radio") ? 0.3 : CFG.afterHeal) * (diffMods(this.diff).heal || 1);
     for (const u of this.members) u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * ah));
     if (kind === "boss") {
       this.stats.bosses = (this.stats.bosses || 0) + 1;
@@ -138,9 +138,9 @@ class Run {
       }
       // ステージクリア報酬: クレジット・レリック・スキル(上限なら強化)・回復
       const rub = 150; this.rub += rub;
-      for (const u of this.members) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * 0.5)); u.bleed = u.fract = false; }
+      const sh = this.stageHealText();
       const r = this.pick(this.relicPool()); if (r) this.gainRelic(r);
-      this.reward = { rub, loot: ["全員HP+50%、状態異常回復"], relic: r, stageClear: true };
+      this.reward = { rub, loot: [sh], relic: r, stageClear: true };
       this.offer = this.skillOffer(); this.stageAdvance = true;
       this.phase = "reward"; return;
     }
@@ -150,6 +150,7 @@ class Run {
     if (this.pendingFrag) { this.pendingFrag = false; fragGot = this.gainFrag("検問所を突破"); }
     else if (kind === "elite") fragGot = this.gainFrag("強敵から回収");
     let rub = (kind === "elite" ? 100 + Math.floor(this.rand() * 30) : 45 + Math.floor(this.rand() * 30));
+    if (this.has("lootbag")) rub = Math.round(rub * 1.3);
     const loot = [];
     if (b.stats.escaped) { rub = Math.max(0, rub - FLEE_PENALTY * b.stats.escaped); loot.push(`${b.stats.escaped}体に逃げられた(-${FLEE_PENALTY * b.stats.escaped}cr)`); }
     if (this.quest) { // Galtの依頼: 次の戦闘で誰も倒れずに勝つ
@@ -166,18 +167,24 @@ class Run {
     this.phase = "reward";
   }
   // スキル候補3つ。なるべく別々のキャラから
+  // ステージ突破時の回復(難易度で割合が変わる。外科キットで全回復)
+  stageHealText() {
+    const full = this.has("surgeon"), rate = full ? 1 : (diffMods(this.diff).stageHeal ?? 0.5);
+    for (const u of this.members) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * rate)); u.bleed = u.fract = false; }
+    return full ? "外科キット: 全員のHPが全回復、状態異常回復" : `全員HP+${Math.round(rate * 100)}%、状態異常回復`;
+  }
   skillOffer() {
     const cands = [];
     for (const u of this.members) if (u.skills.length < SKILL_CAP) for (const s of u.pool) if (!u.skills.includes(s)) cands.push({ u, s });
-    const out = [], used = new Set();
+    const out = [], used = new Set(), N = this.has("manual") ? 4 : 3; // 野戦教本で候補4つ
     const shuffled = cands.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-    for (const c of shuffled) if (out.length < 3 && !used.has(c.u)) { out.push(c); used.add(c.u); }
-    for (const c of shuffled) if (out.length < 3 && !out.includes(c)) out.push(c);
-    if (out.length < 3) { // スキルが埋まっていたら強化を候補にする
+    for (const c of shuffled) if (out.length < N && !used.has(c.u)) { out.push(c); used.add(c.u); }
+    for (const c of shuffled) if (out.length < N && !out.includes(c)) out.push(c);
+    if (out.length < N) { // スキルが埋まっていたら強化を候補にする
       const ups = [];
       for (const u of this.members) for (const s of u.skills) if (!u.up.includes(s)) ups.push({ u, s, up: true });
       const sh = ups.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-      for (const c of sh) if (out.length < 3) out.push(c);
+      for (const c of sh) if (out.length < N) out.push(c);
     }
     return out;
   }
@@ -196,9 +203,9 @@ class Run {
     if (!go) { this.clearType = "normal"; this.phase = "clear"; this.note("断片を使わずに脱出した"); return; }
     this.note("通行証を組み立て、Exodus Portへ向かう");
     const rub = 150; this.rub += rub;
-    for (const u of this.members) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * 0.5)); u.bleed = u.fract = false; }
+    const sh = this.stageHealText();
     const r = this.pick(this.relicPool()); if (r) this.gainRelic(r);
-    this.reward = { rub, loot: ["全員HP+50%、状態異常回復"], relic: r, stageClear: true };
+    this.reward = { rub, loot: [sh], relic: r, stageClear: true };
     this.offer = this.skillOffer(); this.stageAdvance = true; this.phase = "reward";
   }
   next() {
@@ -226,7 +233,8 @@ class Run {
       for (const r of pool.slice(0, 2)) goods.push({ kind: "relic", relic: r, price: 150 + Math.floor(this.rand() * 4) * 10 });
       goods.push({ kind: "upgrade", price: 80 });
     }
-    if (this.has("wallet")) for (const g of goods) g.price = Math.round(g.price * 0.75);
+    const pm = (this.has("wallet") ? 0.75 : 1) * (diffMods(this.diff).price || 1);
+    if (pm !== 1) for (const g of goods) g.price = Math.round(g.price * pm);
     this.shop = { who, goods }; this.phase = "trader";
   }
   canUpgrade() { return this.members.some(u => u.skills.some(s => !u.up.includes(s))); }
@@ -340,18 +348,31 @@ const UNLOCKS = [
   U("ven2", "char", "Doktor Ven", "Doktor Venを通算10回倒す", 10, t => t.bossKills.lakeside || 0),
   U("obsop2", "char", "OBS Operator", "OBSIDIANの兵を通算60体倒す", 60, t => t.obsKills),
   U("vorne2", "char", "Commander Vorne", "Commander Vorneを通算10回倒す", 10, t => t.bossKills.exodus || 0),
+  U("sable", "char", "Sable", "LOCKDOWNで真のクリア", 1, t => t.trueBy.gold ? 1 : 0),
   U("dogtag", "relic", "dogtag", "強敵を通算5回倒す", 5, t => t.elites),
   U("wallet", "relic", "wallet", "通算3回出撃する", 3, t => t.runs),
   U("holo", "relic", "holo", "一度脱出に成功する(通常クリア以上)", 1, t => t.clears),
   U("rig", "relic", "rig", "1回の出撃で通行証の断片を3つ集める", 3, t => t.maxFrags),
+  U("lootbag", "relic", "lootbag", "通算10回出撃する", 10, t => t.runs),
+  U("manual", "relic", "manual", "強敵を通算25回倒す", 25, t => t.elites),
+  U("flare", "relic", "flare", "ボスを通算10回倒す", 10, t => Object.values(t.bossKills).reduce((a, b) => a + b, 0)),
+  U("adrenal", "relic", "adrenal", "ステージ3のボスを通算5回倒す", 5, t => t.s3Kills),
+  U("goggles", "relic", "goggles", "OBSIDIANの兵を通算20体倒す", 20, t => t.obsKills),
+  U("ceramic", "relic", "ceramic", "真のクリアを1回達成する", 1, t => t.trueClears),
+  U("surgeon", "relic", "surgeon", "LOCKDOWNで脱出に成功する(通常クリア以上)", 1, t => t.clearBy.gold ? 1 : 0),
 ];
 const META_VER = 1;
 // 難易度(名前は仮。シルバーが現在の内容。ゴールド以降は未実装で、解放条件だけ決めてある)
+// id は内部用(保存データの互換のため silver/gold/diamond のまま)。表示名は name
+// mods: hp/atk=雑魚の補正, bossHp/bossAtk=ボスの補正, heal=戦闘後の回復の倍率, stageHeal=ステージ突破時の回復割合,
+//       price=トレーダー価格の倍率, eliteExtra=このステージ以降、強敵戦に1体追加
 const DIFFS = [
-  { id: "silver", name: "シルバー", desc: "標準の難易度", ready: true },
-  { id: "gold", name: "ゴールド", desc: "敵が強くなる(準備中)", need: "silver", ready: false },
-  { id: "diamond", name: "ダイヤモンド", desc: "さらに上の段階(準備中)", need: "gold", ready: false },
+  { id: "silver", name: "PATROL", desc: "標準の難易度", ready: true, mods: {} },
+  { id: "gold", name: "LOCKDOWN", desc: "敵HP+8%・攻撃+5%(ボスも)、戦闘後の回復15%→10%、ステージ突破時の回復50%→35%、トレーダー価格+25%", need: "silver", ready: true,
+    mods: { hp: 1.08, atk: 1.05, bossHp: 1.08, bossAtk: 1.05, heal: 2 / 3, stageHeal: 0.35, price: 1.25 } },
+  { id: "diamond", name: "BLACKOUT", desc: "さらに上の段階(準備中)", need: "gold", ready: false, mods: {} },
 ];
+const diffMods = id => (DIFFS.find(d => d.id === id) || DIFFS[0]).mods;
 function diffOpen(m, id) { const d = DIFFS.find(x => x.id === id); return !d.need || !!(m.trueBy && m.trueBy[d.need]); }
 function newMeta() { return { v: META_VER, unlocked: [], done: { runs: 0, elites: 0, clears: 0, trueClears: 0 }, maxBossStage: 0, maxFrags: 0, bosses: [], cur: null }; }
 function unlockOf(kind, key) { return UNLOCKS.find(u => u.kind === kind && u.key === key); }
@@ -371,7 +392,7 @@ function metaTotals(m) {
   const c = m.cur || { elites: 0, clear: 0, trueClear: 0, kills: {}, obs: 0 };
   const bossKills = addKills(m.done.bossKills, c.kills);
   return { bossKills, s3Kills: s3Of(bossKills), obsKills: m.done.obsKills + (c.obs || 0),
-    runs: m.done.runs + (m.cur ? 1 : 0), elites: m.done.elites + c.elites, clears: m.done.clears + c.clear, trueClears: m.done.trueClears + c.trueClear, maxBossStage: m.maxBossStage, maxFrags: m.maxFrags, bosses: m.bosses, reached4: !!m.reached4 };
+    runs: m.done.runs + (m.cur ? 1 : 0), elites: m.done.elites + c.elites, clears: m.done.clears + c.clear, trueClears: m.done.trueClears + c.trueClear, maxBossStage: m.maxBossStage, maxFrags: m.maxFrags, bosses: m.bosses, reached4: !!m.reached4, trueBy: m.trueBy || {}, clearBy: m.clearBy || {} };
 }
 // 出撃時に呼ぶ: 前の周回の記録を合計に繰り入れる
 function metaStart(m, run) {
@@ -389,6 +410,7 @@ function metaSync(m, run) {
   for (const k of run.bossesKilled || []) if (!m.bosses.includes(k)) m.bosses.push(k);
   const bossStage = (run.bossesKilled || []).length ? run.bossesKilled.map(k => STAGES.findIndex(s => s.maps.includes(k)) + 1).reduce((a, b) => Math.max(a, b)) : 0;
   if (run.clearType === "true") { m.trueBy = m.trueBy || {}; m.trueBy[run.diff || "silver"] = true; }
+  if (run.phase === "clear") { m.clearBy = m.clearBy || {}; m.clearBy[run.diff || "silver"] = true; }
   if (run.stage >= 4) m.reached4 = true;
   m.maxBossStage = Math.max(m.maxBossStage, bossStage); m.maxFrags = Math.max(m.maxFrags, run.frags || 0);
   const t = metaTotals(m), fresh = [];

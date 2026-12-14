@@ -24,7 +24,7 @@ with sync_playwright() as p:
         opsl=pg.locator(".op:not([disabled])"); n=opsl.count()
         labels=[opsl.nth(i).locator("b").inner_text() for i in range(n)]
         if mt.startswith("> VERSK"): i=[k for k,l in enumerate(labels) if l.startswith("出撃")][0]
-        elif "難易度" in mt: i=[k for k,l in enumerate(labels) if "シルバー" in l][0]
+        elif "難易度" in mt: i=[k for k,l in enumerate(labels) if "PATROL" in l][0]
         elif "分隊を編成" in mt: i=[k for k,l in enumerate(labels) if "出撃" in l][0]
         elif "どうする" in mt and any("Exodus" in l for l in labels): i=[k for k,l in enumerate(labels) if "Exodus" in l][0]
         else:

@@ -57,7 +57,7 @@ function makeMember(p, allSkills, i) {
 }
 
 // ターンごとにリセットする一時状態(標準メカニクスの旗)
-const TURN_FLAGS = { cut: 0, parry: false, guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
+const TURN_FLAGS = { cut: 0, parry: 0, guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
   counter: 0, buff: 0, staggered: false, dazed: false };
 
 class Battle {
@@ -76,11 +76,14 @@ class Battle {
     let lab = 0;
     this.enemies = enc.ids.map((id, i) => {
       const d0 = ENEMIES[id], sc = opts.scale && !d0.boss ? opts.scale : null;
-      const d = sc ? scaleEnemy(d0, sc) : d0;
+      let d = sc ? scaleEnemy(d0, sc) : d0;
+      const df = opts.diff; // 難易度の補正(ボスにもかかる)
+      if (df) d = scaleEnemy(d, d0.boss ? { hp: df.bossHp || 1, atk: df.bossAtk || 1 } : { hp: df.hp || 1, atk: df.atk || 1 });
       const dup = names.filter(n => n === d.name).length > 1;
       return { ...d, id: "e" + i, side: "enemy", max: d.hp, bonus: 0, cycle: 0, mark: 0, markV: 0, armorMax: d.armor || 0,
         name: dup ? d.name + " " + "ABCD"[lab++] : d.name };
     });
+    for (const u of this.party) if (u.lsUsed) u.lsUsed = false; // 1戦闘に1回の効果を戻す
     this.ap = this.ap || 0; this.turn = 0; this.intents = []; this.log = [];
     this.scoutLeft = 0; this.reveal = false; this.smoke = false;
     this.stats = { wasted: 0, fizzles: 0, guards: 0, guardAp: 0, skills: 0, heavy: 0, bleedDmg: 0, misses: 0, items: 0 };
@@ -106,7 +109,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "apNext", "trap"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -271,6 +274,7 @@ class Battle {
     if (src.staggered) { rate *= 0.5; note += "(よろめき)"; }
     if (victim.counter) { rate *= 0.75; note += "(構え)"; }
     if (victim.cut > 0) { rate *= 1 - victim.cut; note += "(防護)"; }
+    rate = this.mod(src.side === "ally" ? "dmgOut" : "dmgIn", rate, { src, victim, basic, single }); // レリック
     const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
     if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
     else if (target.side === "ally" && shieldTank && shieldTank !== target) {
@@ -280,7 +284,7 @@ class Battle {
     } else if (single && target.coverBy && target.coverBy.hp > 0) {
       victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が援護!)`;
     }
-    if (victim.parry && single && src.side === "enemy") { victim.parry = false; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
+    if (victim.parry && single && src.side === "enemy") { victim.parry = victim.parry > 1 ? victim.parry - 1 : 0; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
     if (victim.side === "ally" && src.side === "enemy" && this.tmod(victim, "dodge", false, { src, single })) {
       this.stats.misses++; this.say(`${victim.name} は ${src.name} の攻撃をかわした`, "miss"); this.fx({ k: "miss", id: victim.id }); return null;
     }
@@ -307,6 +311,9 @@ class Battle {
       note += victim.armor > 0 ? `(装甲-${red})` : "(装甲破壊!)";
     }
     victim.hp = Math.max(0, victim.hp - d);
+    if (victim.hp <= 0 && victim.side === "ally" && !victim.lsUsed && traitOf(victim) && traitOf(victim).self && traitOf(victim).self.lethal) {
+      victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); // 1戦闘に1回
+    }
     // 照準(aimT)を構えているユニットは、breakAt 以上のダメージで照準が外れる
     if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= (victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(照準が外れた)"; } }
     this.say(`${src.name} → ${victim.name} に ${d} ダメージ ${note}`, victim.side === "ally" ? "hurt" : "deal");
@@ -467,7 +474,7 @@ function saveBattle(b) {
   const ref = u => u ? u.id : null;
   const o = {
     enemies: b.enemies.map(plainUnit), intents: b.intents.map(a => ({ ...a, actor: ref(a.actor), target: ref(a.target), targets: a.targets ? a.targets.map(ref) : undefined })),
-    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke,
+    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0,
     apNext: b.apNext || 0, trap: b.trap || 0, taunt: ref(b.taunt),
   };
   for (const k of BATTLE_REFS) o[k] = ref(b[k]);
@@ -483,7 +490,7 @@ function loadBattle(x, members, items, med, relics) {
   for (const k of BATTLE_REFS) b[k] = any(x[k]);
   b.intents = x.intents.map(a => ({ ...a, actor: any(a.actor), target: any(a.target), targets: a.targets ? a.targets.map(any) : undefined }));
   b.startHp = new Map(x.startHp.map(([id, h]) => [any(id), h]));
-  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
+  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
   b.taunt = any(x.taunt);
   return b;
 }

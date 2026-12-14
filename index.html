@@ -198,7 +198,7 @@ function makeMember(p, allSkills, i) {
 }
 
 // ターンごとにリセットする一時状態(標準メカニクスの旗)
-const TURN_FLAGS = { cut: 0, parry: false, guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
+const TURN_FLAGS = { cut: 0, parry: 0, guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
   counter: 0, buff: 0, staggered: false, dazed: false };
 
 class Battle {
@@ -217,11 +217,14 @@ class Battle {
     let lab = 0;
     this.enemies = enc.ids.map((id, i) => {
       const d0 = ENEMIES[id], sc = opts.scale && !d0.boss ? opts.scale : null;
-      const d = sc ? scaleEnemy(d0, sc) : d0;
+      let d = sc ? scaleEnemy(d0, sc) : d0;
+      const df = opts.diff; // 難易度の補正(ボスにもかかる)
+      if (df) d = scaleEnemy(d, d0.boss ? { hp: df.bossHp || 1, atk: df.bossAtk || 1 } : { hp: df.hp || 1, atk: df.atk || 1 });
       const dup = names.filter(n => n === d.name).length > 1;
       return { ...d, id: "e" + i, side: "enemy", max: d.hp, bonus: 0, cycle: 0, mark: 0, markV: 0, armorMax: d.armor || 0,
         name: dup ? d.name + " " + "ABCD"[lab++] : d.name };
     });
+    for (const u of this.party) if (u.lsUsed) u.lsUsed = false; // 1戦闘に1回の効果を戻す
     this.ap = this.ap || 0; this.turn = 0; this.intents = []; this.log = [];
     this.scoutLeft = 0; this.reveal = false; this.smoke = false;
     this.stats = { wasted: 0, fizzles: 0, guards: 0, guardAp: 0, skills: 0, heavy: 0, bleedDmg: 0, misses: 0, items: 0 };
@@ -247,7 +250,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "apNext", "trap"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -412,6 +415,7 @@ class Battle {
     if (src.staggered) { rate *= 0.5; note += "(よろめき)"; }
     if (victim.counter) { rate *= 0.75; note += "(構え)"; }
     if (victim.cut > 0) { rate *= 1 - victim.cut; note += "(防護)"; }
+    rate = this.mod(src.side === "ally" ? "dmgOut" : "dmgIn", rate, { src, victim, basic, single }); // レリック
     const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
     if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
     else if (target.side === "ally" && shieldTank && shieldTank !== target) {
@@ -421,7 +425,7 @@ class Battle {
     } else if (single && target.coverBy && target.coverBy.hp > 0) {
       victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が援護!)`;
     }
-    if (victim.parry && single && src.side === "enemy") { victim.parry = false; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
+    if (victim.parry && single && src.side === "enemy") { victim.parry = victim.parry > 1 ? victim.parry - 1 : 0; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
     if (victim.side === "ally" && src.side === "enemy" && this.tmod(victim, "dodge", false, { src, single })) {
       this.stats.misses++; this.say(`${victim.name} は ${src.name} の攻撃をかわした`, "miss"); this.fx({ k: "miss", id: victim.id }); return null;
     }
@@ -448,6 +452,9 @@ class Battle {
       note += victim.armor > 0 ? `(装甲-${red})` : "(装甲破壊!)";
     }
     victim.hp = Math.max(0, victim.hp - d);
+    if (victim.hp <= 0 && victim.side === "ally" && !victim.lsUsed && traitOf(victim) && traitOf(victim).self && traitOf(victim).self.lethal) {
+      victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); // 1戦闘に1回
+    }
     // 照準(aimT)を構えているユニットは、breakAt 以上のダメージで照準が外れる
     if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= (victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(照準が外れた)"; } }
     this.say(`${src.name} → ${victim.name} に ${d} ダメージ ${note}`, victim.side === "ally" ? "hurt" : "deal");
@@ -608,7 +615,7 @@ function saveBattle(b) {
   const ref = u => u ? u.id : null;
   const o = {
     enemies: b.enemies.map(plainUnit), intents: b.intents.map(a => ({ ...a, actor: ref(a.actor), target: ref(a.target), targets: a.targets ? a.targets.map(ref) : undefined })),
-    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke,
+    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0,
     apNext: b.apNext || 0, trap: b.trap || 0, taunt: ref(b.taunt),
   };
   for (const k of BATTLE_REFS) o[k] = ref(b[k]);
@@ -624,7 +631,7 @@ function loadBattle(x, members, items, med, relics) {
   for (const k of BATTLE_REFS) b[k] = any(x[k]);
   b.intents = x.intents.map(a => ({ ...a, actor: any(a.actor), target: any(a.target), targets: a.targets ? a.targets.map(any) : undefined }));
   b.startHp = new Map(x.startHp.map(([id, h]) => [any(id), h]));
-  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
+  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
   b.taunt = any(x.taunt);
   return b;
 }
@@ -737,7 +744,7 @@ const SKILLS = {
   formation: { name: "防御陣形", cost: 3, up: { cost: 2 }, tgt: "none", pri: 1, d: () => "このターン、自分以外の味方全員の被ダメージ-35%(先に動く)",
     use: (b, u) => { for (const x of b.alive(b.friends(u))) if (x !== u) x.cut = Math.max(x.cut || 0, 0.35); b.say(`${u.name} が陣形を組んだ`, "skill"); b.fx({ k: "guard", id: u.id }); } },
   parry:     { name: "受け流し", cost: 1, up: { cost: 0 }, tgt: "none", pri: 1, d: () => "このターン、自分が最初に受ける単体攻撃を無効にする(先に動く)",
-    use: (b, u) => { u.parry = true; b.say(`${u.name} は受け流しの構え`); b.fx({ k: "guard", id: u.id }); } },
+    use: (b, u) => { u.parry = Math.max(u.parry || 0, 1); b.say(`${u.name} は受け流しの構え`); b.fx({ k: "guard", id: u.id }); } },
   // リコン
   disrupt:   { name: "照準妨害", cost: 1, up: { cost: 0 }, tgt: "enemy", pri: 1, d: () => "このターン、敵単体の攻撃を30%弱める(先に動く)",
     use: (b, u, t) => { t.dazed = true; b.say(`${t.name} の照準を乱した`); b.deb(t.id); } },
@@ -747,6 +754,13 @@ const SKILLS = {
     use: b => { if (!b.smoke) { b.smoke = true; b.smokeP = 0.3; } b.say("陽動で敵の注意をそらした"); } },
   spotter:   { name: "観測支援", cost: 1, up: { cost: 0 }, tgt: "other", pri: 1, d: () => "このターン、味方単体の与ダメージ1.3倍(先に動く)",
     use: (b, u, t) => { t.buff = Math.max(t.buff || 0, 1.3); b.say(`${u.name} が ${t.name} の射撃を観測する(与ダメ1.3倍)`, "skill"); } },
+  // ---- Sable(上位難易度の報酬キャラ)の固有スキル ----
+  blitz:     { name: "速攻", cost: 2, val: 26, up: { val: 34 }, tgt: "enemy", pri: 1, d: v => `誰よりも先に、敵単体に${v}ダメージ`,
+    use: (b, u, t, v) => { b.hit(u, t, v, true); } },
+  feint:     { name: "残影", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "このターン、自分への単体攻撃をすべてかわす(先に動く)",
+    use: (b, u) => { u.parry = 9; b.say(`${u.name} の姿が揺らいだ`, "skill"); b.fx({ k: "guard", id: u.id }); } },
+  reaper:    { name: "刈り取り", cost: 4, val: 28, up: { val: 36 }, tgt: "none", heavy: 1, d: v => `敵全体に${v}。HPが25%以下になった敵はそのまま倒す`,
+    use: (b, u, t, v) => { for (const e of b.alive(b.foes(u))) { b.hit(u, e, v, false); if (e.hp > 0 && e.hp <= e.max * 0.25) { b.say(`${e.name} を刈り取った`, "skill"); b.hit(u, e, e.hp * 3 + 40, false, false, false, { noArmor: true }); } } } },
   // ---- 解放キャラの固有スキル ----
   snipe:     { name: "精密狙撃", cost: 3, val: 55, up: { val: 70 }, tgt: "enemy", d: v => `敵単体に${v}ダメージ。装甲を無視`,
     use: (b, u, t, v) => { b.hit(u, t, v, true, false, false, { noArmor: true }); } },
@@ -798,6 +812,7 @@ const TRAITS = {
   perch:      { name: "狙撃位置", desc: "単体攻撃で受けるダメージ-30%", self: { dmgIn: (v, b, u, c) => c.single ? v * 0.7 : v } },
   vampire:    { name: "吸血", desc: "与えたダメージの35%だけ自分を回復", self: { afterHit: (b, u, t, d) => { const h = b.heal(u, Math.floor(d * 0.35)); if (h > 0) { b.say(`${u.name} のHP+${h}(吸血)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } } } },
   command:    { name: "指揮官", desc: "戦闘の1ターン目、AP+3", mod: { turnAp: (v, b, c) => c.turn === 1 ? v + 3 : v } },
+  laststand:  { name: "しぶとさ", desc: "1戦闘に1回、倒れるダメージを受けてもHP1で踏みとどまる", self: { lethal: true } },
   plated:     { name: "装甲服", desc: "受けるダメージ-15%", self: { dmgIn: v => v * 0.85 } },
 };
 
@@ -856,6 +871,16 @@ const RELICS = {
   wallet:   { name: "トレーダーの信頼", desc: "トレーダーの価格が25%安くなる" },
   painkill: { name: "鎮痛剤ボトル", desc: "スキル回復で、戦闘開始時のHP+20まで回復できる", mod: { healCapBonus: v => v + 20 } },
   armor:    { name: "重装アーマー", desc: "全員の最大HP+25、ただし速度-2" },
+  // ---- 実績で解放されるレリック ----
+  goggles:  { name: "戦術ゴーグル", desc: "戦闘開始時に索敵(2ターンの間、敵の行動がすべて見える)",
+    on: { afterPlan: b => { if (b.turn !== 1) return; b.scoutLeft = Math.max(b.scoutLeft || 0, 2); b.reveal = true; b.say("戦術ゴーグル: 敵の動きを読んだ", "skill"); } } },
+  adrenal:  { name: "アドレナリン注射器", desc: "HPが半分以下の味方の与ダメージ1.25倍", mod: { dmgOut: (v, b, c) => c.src.hp > 0 && c.src.max && c.src.hp <= c.src.max / 2 ? v * 1.25 : v } },
+  ceramic:  { name: "セラミックプレート", desc: "味方が受けるダメージ-10%", mod: { dmgIn: v => v * 0.9 } },
+  flare:    { name: "信号弾", desc: "1ターン目、敵全員の行動を最後に回す",
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const e of b.alive(b.enemies)) e.suppressed = true; b.say("信号弾: 敵が足を止めた", "skill"); } } },
+  lootbag:  { name: "戦利品袋", desc: "戦闘で得るクレジット+30%" },
+  manual:   { name: "野戦教本", desc: "スキルを覚えるときの候補が4つになる" },
+  surgeon:  { name: "外科キット", desc: "ステージ突破時、全員のHPが全回復する(上位難易度の報酬)" },
 };
 
 // ---- 味方キャラ(skillsの先頭が初期スキル、残りは道中で覚える候補) ----
@@ -877,6 +902,7 @@ const PARTY_ALL = [
   { name: "Mirash", cls: "recon", fac: "元ボス", role: "狙撃手", hp: 92, spd: 9, atk: 22, trait: "perch", skills: ["silent", "snipe", "smoke"], note: "遠くから確実に削る", named: true },
   { name: "Doktor Ven", cls: "support", fac: "元ボス", role: "闇医者", hp: 115, spd: 11, atk: 18, trait: "vampire", skills: ["toxin", "transfuse", "aid"], note: "毒と血で戦う", named: true },
   { name: "Commander Vorne", cls: "support", fac: "元ボス", role: "指揮官", hp: 120, spd: 10, atk: 20, trait: "command", skills: ["order", "rally", "barrage"], note: "味方を動かし、砲撃を呼ぶ", named: true },
+  { name: "Sable", cls: "assault", fac: "傭兵", role: "斬り込み", hp: 95, spd: 13, atk: 22, trait: "laststand", skills: ["blitz", "feint", "reaper"], note: "先に動き、倒れない", named: true },
   { name: "OBS Operator", cls: "assault", fac: "OBSIDIAN", role: "突入兵", hp: 115, spd: 12, atk: 20, trait: "plated", skills: ["apShot", "entry", "double"], note: "護衛も装甲も抜く", named: true },
 ];
 const SKILL_CAP = 3;
@@ -1492,7 +1518,7 @@ class Run {
     if (!n) return; // 古い画面のボタンが押された場合
     const sd = this.stageDef;
     if (n.type === "battle") return this.startBattle(this.pick(this.step < 3 ? sd.early : sd.late), "battle");
-    if (n.type === "elite") return this.startBattle(this.pick(sd.elite), "elite");
+    if (n.type === "elite") { const ids = this.pick(sd.elite); return this.startBattle(diffMods(this.diff).eliteExtra && this.stage >= diffMods(this.diff).eliteExtra ? [...ids, this.pick(sd.early)[0]] : ids, "elite"); }
     if (n.type === "boss") return this.startBattle(MAPS[this.map].boss, "boss");
     if (n.type === "trader") return this.openTrader(n.who);
     if (n.type === "event") return this.openEvent();
@@ -1501,7 +1527,7 @@ class Run {
   startBattle(ids, kind) {
     const names = { battle: "戦闘", elite: "強敵", boss: "ボス" };
     this.battleKind = kind;
-    this.battle = new Battle({ name: names[kind], ids }, (this.rand() * 1e9) | 0, { members: this.members, items: this.items, med: this.med, relics: this.relics, startAp: this.apCarry || 0, scale: this.stageDef.scale });
+    this.battle = new Battle({ name: names[kind], ids }, (this.rand() * 1e9) | 0, { members: this.members, items: this.items, med: this.med, relics: this.relics, startAp: this.apCarry || 0, scale: this.stageDef.scale, diff: diffMods(this.diff).hp ? diffMods(this.diff) : null });
     this.apCarry = 0;
     this.phase = "battle";
   }
@@ -1511,7 +1537,7 @@ class Run {
     if (this.has("rig")) this.apCarry = Math.floor(b.ap / 2);
     if (b.result === "lose") { this.phase = "over"; this.note(`ステージ${this.stage}の${this.step >= this.steps ? "ボス戦" : (this.step + 1) + "地点目"}で全滅`); return; }
     for (const u of this.members) if (u.hp <= 0) { u.hp = 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
-    const ah = this.has("radio") ? 0.3 : CFG.afterHeal;
+    const ah = (this.has("radio") ? 0.3 : CFG.afterHeal) * (diffMods(this.diff).heal || 1);
     for (const u of this.members) u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * ah));
     if (kind === "boss") {
       this.stats.bosses = (this.stats.bosses || 0) + 1;
@@ -1523,9 +1549,9 @@ class Run {
       }
       // ステージクリア報酬: クレジット・レリック・スキル(上限なら強化)・回復
       const rub = 150; this.rub += rub;
-      for (const u of this.members) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * 0.5)); u.bleed = u.fract = false; }
+      const sh = this.stageHealText();
       const r = this.pick(this.relicPool()); if (r) this.gainRelic(r);
-      this.reward = { rub, loot: ["全員HP+50%、状態異常回復"], relic: r, stageClear: true };
+      this.reward = { rub, loot: [sh], relic: r, stageClear: true };
       this.offer = this.skillOffer(); this.stageAdvance = true;
       this.phase = "reward"; return;
     }
@@ -1535,6 +1561,7 @@ class Run {
     if (this.pendingFrag) { this.pendingFrag = false; fragGot = this.gainFrag("検問所を突破"); }
     else if (kind === "elite") fragGot = this.gainFrag("強敵から回収");
     let rub = (kind === "elite" ? 100 + Math.floor(this.rand() * 30) : 45 + Math.floor(this.rand() * 30));
+    if (this.has("lootbag")) rub = Math.round(rub * 1.3);
     const loot = [];
     if (b.stats.escaped) { rub = Math.max(0, rub - FLEE_PENALTY * b.stats.escaped); loot.push(`${b.stats.escaped}体に逃げられた(-${FLEE_PENALTY * b.stats.escaped}cr)`); }
     if (this.quest) { // Galtの依頼: 次の戦闘で誰も倒れずに勝つ
@@ -1551,18 +1578,24 @@ class Run {
     this.phase = "reward";
   }
   // スキル候補3つ。なるべく別々のキャラから
+  // ステージ突破時の回復(難易度で割合が変わる。外科キットで全回復)
+  stageHealText() {
+    const full = this.has("surgeon"), rate = full ? 1 : (diffMods(this.diff).stageHeal ?? 0.5);
+    for (const u of this.members) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * rate)); u.bleed = u.fract = false; }
+    return full ? "外科キット: 全員のHPが全回復、状態異常回復" : `全員HP+${Math.round(rate * 100)}%、状態異常回復`;
+  }
   skillOffer() {
     const cands = [];
     for (const u of this.members) if (u.skills.length < SKILL_CAP) for (const s of u.pool) if (!u.skills.includes(s)) cands.push({ u, s });
-    const out = [], used = new Set();
+    const out = [], used = new Set(), N = this.has("manual") ? 4 : 3; // 野戦教本で候補4つ
     const shuffled = cands.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-    for (const c of shuffled) if (out.length < 3 && !used.has(c.u)) { out.push(c); used.add(c.u); }
-    for (const c of shuffled) if (out.length < 3 && !out.includes(c)) out.push(c);
-    if (out.length < 3) { // スキルが埋まっていたら強化を候補にする
+    for (const c of shuffled) if (out.length < N && !used.has(c.u)) { out.push(c); used.add(c.u); }
+    for (const c of shuffled) if (out.length < N && !out.includes(c)) out.push(c);
+    if (out.length < N) { // スキルが埋まっていたら強化を候補にする
       const ups = [];
       for (const u of this.members) for (const s of u.skills) if (!u.up.includes(s)) ups.push({ u, s, up: true });
       const sh = ups.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-      for (const c of sh) if (out.length < 3) out.push(c);
+      for (const c of sh) if (out.length < N) out.push(c);
     }
     return out;
   }
@@ -1581,9 +1614,9 @@ class Run {
     if (!go) { this.clearType = "normal"; this.phase = "clear"; this.note("断片を使わずに脱出した"); return; }
     this.note("通行証を組み立て、Exodus Portへ向かう");
     const rub = 150; this.rub += rub;
-    for (const u of this.members) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * 0.5)); u.bleed = u.fract = false; }
+    const sh = this.stageHealText();
     const r = this.pick(this.relicPool()); if (r) this.gainRelic(r);
-    this.reward = { rub, loot: ["全員HP+50%、状態異常回復"], relic: r, stageClear: true };
+    this.reward = { rub, loot: [sh], relic: r, stageClear: true };
     this.offer = this.skillOffer(); this.stageAdvance = true; this.phase = "reward";
   }
   next() {
@@ -1611,7 +1644,8 @@ class Run {
       for (const r of pool.slice(0, 2)) goods.push({ kind: "relic", relic: r, price: 150 + Math.floor(this.rand() * 4) * 10 });
       goods.push({ kind: "upgrade", price: 80 });
     }
-    if (this.has("wallet")) for (const g of goods) g.price = Math.round(g.price * 0.75);
+    const pm = (this.has("wallet") ? 0.75 : 1) * (diffMods(this.diff).price || 1);
+    if (pm !== 1) for (const g of goods) g.price = Math.round(g.price * pm);
     this.shop = { who, goods }; this.phase = "trader";
   }
   canUpgrade() { return this.members.some(u => u.skills.some(s => !u.up.includes(s))); }
@@ -1725,18 +1759,31 @@ const UNLOCKS = [
   U("ven2", "char", "Doktor Ven", "Doktor Venを通算10回倒す", 10, t => t.bossKills.lakeside || 0),
   U("obsop2", "char", "OBS Operator", "OBSIDIANの兵を通算60体倒す", 60, t => t.obsKills),
   U("vorne2", "char", "Commander Vorne", "Commander Vorneを通算10回倒す", 10, t => t.bossKills.exodus || 0),
+  U("sable", "char", "Sable", "LOCKDOWNで真のクリア", 1, t => t.trueBy.gold ? 1 : 0),
   U("dogtag", "relic", "dogtag", "強敵を通算5回倒す", 5, t => t.elites),
   U("wallet", "relic", "wallet", "通算3回出撃する", 3, t => t.runs),
   U("holo", "relic", "holo", "一度脱出に成功する(通常クリア以上)", 1, t => t.clears),
   U("rig", "relic", "rig", "1回の出撃で通行証の断片を3つ集める", 3, t => t.maxFrags),
+  U("lootbag", "relic", "lootbag", "通算10回出撃する", 10, t => t.runs),
+  U("manual", "relic", "manual", "強敵を通算25回倒す", 25, t => t.elites),
+  U("flare", "relic", "flare", "ボスを通算10回倒す", 10, t => Object.values(t.bossKills).reduce((a, b) => a + b, 0)),
+  U("adrenal", "relic", "adrenal", "ステージ3のボスを通算5回倒す", 5, t => t.s3Kills),
+  U("goggles", "relic", "goggles", "OBSIDIANの兵を通算20体倒す", 20, t => t.obsKills),
+  U("ceramic", "relic", "ceramic", "真のクリアを1回達成する", 1, t => t.trueClears),
+  U("surgeon", "relic", "surgeon", "LOCKDOWNで脱出に成功する(通常クリア以上)", 1, t => t.clearBy.gold ? 1 : 0),
 ];
 const META_VER = 1;
 // 難易度(名前は仮。シルバーが現在の内容。ゴールド以降は未実装で、解放条件だけ決めてある)
+// id は内部用(保存データの互換のため silver/gold/diamond のまま)。表示名は name
+// mods: hp/atk=雑魚の補正, bossHp/bossAtk=ボスの補正, heal=戦闘後の回復の倍率, stageHeal=ステージ突破時の回復割合,
+//       price=トレーダー価格の倍率, eliteExtra=このステージ以降、強敵戦に1体追加
 const DIFFS = [
-  { id: "silver", name: "シルバー", desc: "標準の難易度", ready: true },
-  { id: "gold", name: "ゴールド", desc: "敵が強くなる(準備中)", need: "silver", ready: false },
-  { id: "diamond", name: "ダイヤモンド", desc: "さらに上の段階(準備中)", need: "gold", ready: false },
+  { id: "silver", name: "PATROL", desc: "標準の難易度", ready: true, mods: {} },
+  { id: "gold", name: "LOCKDOWN", desc: "敵HP+8%・攻撃+5%(ボスも)、戦闘後の回復15%→10%、ステージ突破時の回復50%→35%、トレーダー価格+25%", need: "silver", ready: true,
+    mods: { hp: 1.08, atk: 1.05, bossHp: 1.08, bossAtk: 1.05, heal: 2 / 3, stageHeal: 0.35, price: 1.25 } },
+  { id: "diamond", name: "BLACKOUT", desc: "さらに上の段階(準備中)", need: "gold", ready: false, mods: {} },
 ];
+const diffMods = id => (DIFFS.find(d => d.id === id) || DIFFS[0]).mods;
 function diffOpen(m, id) { const d = DIFFS.find(x => x.id === id); return !d.need || !!(m.trueBy && m.trueBy[d.need]); }
 function newMeta() { return { v: META_VER, unlocked: [], done: { runs: 0, elites: 0, clears: 0, trueClears: 0 }, maxBossStage: 0, maxFrags: 0, bosses: [], cur: null }; }
 function unlockOf(kind, key) { return UNLOCKS.find(u => u.kind === kind && u.key === key); }
@@ -1756,7 +1803,7 @@ function metaTotals(m) {
   const c = m.cur || { elites: 0, clear: 0, trueClear: 0, kills: {}, obs: 0 };
   const bossKills = addKills(m.done.bossKills, c.kills);
   return { bossKills, s3Kills: s3Of(bossKills), obsKills: m.done.obsKills + (c.obs || 0),
-    runs: m.done.runs + (m.cur ? 1 : 0), elites: m.done.elites + c.elites, clears: m.done.clears + c.clear, trueClears: m.done.trueClears + c.trueClear, maxBossStage: m.maxBossStage, maxFrags: m.maxFrags, bosses: m.bosses, reached4: !!m.reached4 };
+    runs: m.done.runs + (m.cur ? 1 : 0), elites: m.done.elites + c.elites, clears: m.done.clears + c.clear, trueClears: m.done.trueClears + c.trueClear, maxBossStage: m.maxBossStage, maxFrags: m.maxFrags, bosses: m.bosses, reached4: !!m.reached4, trueBy: m.trueBy || {}, clearBy: m.clearBy || {} };
 }
 // 出撃時に呼ぶ: 前の周回の記録を合計に繰り入れる
 function metaStart(m, run) {
@@ -1774,6 +1821,7 @@ function metaSync(m, run) {
   for (const k of run.bossesKilled || []) if (!m.bosses.includes(k)) m.bosses.push(k);
   const bossStage = (run.bossesKilled || []).length ? run.bossesKilled.map(k => STAGES.findIndex(s => s.maps.includes(k)) + 1).reduce((a, b) => Math.max(a, b)) : 0;
   if (run.clearType === "true") { m.trueBy = m.trueBy || {}; m.trueBy[run.diff || "silver"] = true; }
+  if (run.phase === "clear") { m.clearBy = m.clearBy || {}; m.clearBy[run.diff || "silver"] = true; }
   if (run.stage >= 4) m.reached4 = true;
   m.maxBossStage = Math.max(m.maxBossStage, bossStage); m.maxFrags = Math.max(m.maxFrags, run.frags || 0);
   const t = metaTotals(m), fresh = [];
@@ -1861,7 +1909,7 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
 }
 
 
-if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix, ROLE_POOL, TRAITS };
+if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix, ROLE_POOL, TRAITS, diffMods };
 
 </script>
 <script>
@@ -1959,9 +2007,10 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.5</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.6</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
-  const top = `<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
+  const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
+  const top = `${R.diff && R.diff !== "silver" ? `<span class="red">${dn.name}</span>` : ""}<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
   if (screen === "battle" && B) {
     const free = B.ap - sel.reduce((s, a) => s + (a ? B.cost(a) : 0), 0);
     const pips = "■".repeat(Math.max(0, free)) + `<span class="dim">${"▧".repeat(B.ap - free)}${"□".repeat(Math.max(0, B.apMax() - B.ap))}</span>`;
@@ -2061,7 +2110,7 @@ function title() {
     { label: `実績 ${META.unlocked.length}/${UNLOCKS.length}`, sub: "解放条件と記録", go: () => { showMeta(); } },
     { label: "設定", sub: "画面効果・文字送り・戦闘のテンポ", go: settings },
     { label: "出撃", sub: sv ? "新しく始める(保存中の続きは消える)" : "難易度と分隊を選んで出撃", cls: sv ? "" : "main", go: difficulty },
-    ...(sv ? [{ label: "続きから ▶", sub: `${sv.members.map(u => u.name).join("・")} / S${sv.stage} ${sv.step >= sv.steps ? "ボス" : `地点${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
+    ...(sv ? [{ label: "続きから ▶", sub: `${(DIFFS.find(d => d.id === sv.diff) || DIFFS[0]).name} / ${sv.members.map(u => u.name).join("・")} / S${sv.stage} ${sv.step >= sv.steps ? "ボス" : `地点${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
   ]);
 }
 const TEMPO = { 0: "はやい", 1: "ふつう", 2: "ゆっくり" };
@@ -2079,9 +2128,10 @@ function difficulty() {
   menu("> 難易度を選ぶ", [
     { label: "◀ 戻る", go: title },
     ...DIFFS.slice().reverse().map(d => {
+      // 表示名は DIFFS.name(PATROL / LOCKDOWN / BLACKOUT。名前は仮)
       const open = diffOpen(META, d.id), prev = DIFFS.find(x => x.id === d.need);
-      return { label: open ? d.name : `[×] ${d.name}`, sub: !open ? `${prev.name}で真のクリア(Exodus Port突破)で解放` : d.ready ? d.desc : "解放済み・中身は準備中",
-        dis: !open || !d.ready, cls: d.id === "silver" ? "main" : "", go: () => { diffSel = d.id; print(`> ${d.name}`, "sys"); squad(); } };
+      return { label: open ? d.name : `[×] ${d.name}`, sub: !open ? `${prev.name}で真のクリア(Exodus Portを突破)すると解放` : d.ready ? d.desc : "解放済み・中身は準備中",
+        dis: !open || !d.ready, cls: open && d.ready ? "main" : "", go: () => { diffSel = d.id; print(`> ${d.name}`, "sys"); squad(); } };
     }),
   ]);
 }
@@ -2106,7 +2156,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.5", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.6", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
@@ -2118,7 +2168,7 @@ function startRun() {
   try { localStorage.setItem("versk-term-party", JSON.stringify(party)); } catch (e) {}
   R = new Run((Math.random() * 1e9) | 0, party, { lockedRelics: lockedRelics(META), diff: diffSel });
   metaStart(META, R); saveMeta();
-  ageLog(); print(`── 出撃: ${party.join(" / ")} ──`, "head");
+  ageLog(); print(`── 出撃[${(DIFFS.find(d => d.id === diffSel) || DIFFS[0]).name}]: ${party.join(" / ")} ──`, "head");
   print("各自スキル1つ。HPと物資は持ち越し。", "dim");
   route();
 }
@@ -2218,7 +2268,7 @@ function end() {
   persist();
   const win = R.phase === "clear";
   print(!win ? `*** 全滅(ステージ${R.stage}) ***` : R.clearType === "true" ? "*** 真のクリア:Exodus Portから脱出した ***" : `*** 脱出成功(通常クリア)***${(R.frags || 0) < FRAG_NEED ? ` 断片${R.frags || 0}/${FRAG_NEED}:3つ揃えると隠しステージへ` : ""}`, win ? "sys" : "warn");
-  print(`ボス${R.stats.bosses || 0}体 / 戦闘${R.stats.battles}(強敵${R.stats.elites}) / 習得${R.stats.skillsGot} / 強化${R.stats.upgrades} / レリック${R.relics.length} / ${R.rub}cr`, "dim");
+  print(`難易度 ${(DIFFS.find(d => d.id === R.diff) || DIFFS[0]).name} / ボス${R.stats.bosses || 0}体 / 戦闘${R.stats.battles}(強敵${R.stats.elites}) / 習得${R.stats.skillsGot} / 強化${R.stats.upgrades} / レリック${R.relics.length} / ${R.rub}cr`, "dim");
   menu("> 終了", [{ label: "新しい連戦 ▶", cls: "main", go: () => { ageLog(); title(); } }]);
 }
 

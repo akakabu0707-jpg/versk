@@ -106,7 +106,7 @@ const SKILLS = {
   formation: { name: "防御陣形", cost: 3, up: { cost: 2 }, tgt: "none", pri: 1, d: () => "このターン、自分以外の味方全員の被ダメージ-35%(先に動く)",
     use: (b, u) => { for (const x of b.alive(b.friends(u))) if (x !== u) x.cut = Math.max(x.cut || 0, 0.35); b.say(`${u.name} が陣形を組んだ`, "skill"); b.fx({ k: "guard", id: u.id }); } },
   parry:     { name: "受け流し", cost: 1, up: { cost: 0 }, tgt: "none", pri: 1, d: () => "このターン、自分が最初に受ける単体攻撃を無効にする(先に動く)",
-    use: (b, u) => { u.parry = true; b.say(`${u.name} は受け流しの構え`); b.fx({ k: "guard", id: u.id }); } },
+    use: (b, u) => { u.parry = Math.max(u.parry || 0, 1); b.say(`${u.name} は受け流しの構え`); b.fx({ k: "guard", id: u.id }); } },
   // リコン
   disrupt:   { name: "照準妨害", cost: 1, up: { cost: 0 }, tgt: "enemy", pri: 1, d: () => "このターン、敵単体の攻撃を30%弱める(先に動く)",
     use: (b, u, t) => { t.dazed = true; b.say(`${t.name} の照準を乱した`); b.deb(t.id); } },
@@ -116,6 +116,13 @@ const SKILLS = {
     use: b => { if (!b.smoke) { b.smoke = true; b.smokeP = 0.3; } b.say("陽動で敵の注意をそらした"); } },
   spotter:   { name: "観測支援", cost: 1, up: { cost: 0 }, tgt: "other", pri: 1, d: () => "このターン、味方単体の与ダメージ1.3倍(先に動く)",
     use: (b, u, t) => { t.buff = Math.max(t.buff || 0, 1.3); b.say(`${u.name} が ${t.name} の射撃を観測する(与ダメ1.3倍)`, "skill"); } },
+  // ---- Sable(上位難易度の報酬キャラ)の固有スキル ----
+  blitz:     { name: "速攻", cost: 2, val: 26, up: { val: 34 }, tgt: "enemy", pri: 1, d: v => `誰よりも先に、敵単体に${v}ダメージ`,
+    use: (b, u, t, v) => { b.hit(u, t, v, true); } },
+  feint:     { name: "残影", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "このターン、自分への単体攻撃をすべてかわす(先に動く)",
+    use: (b, u) => { u.parry = 9; b.say(`${u.name} の姿が揺らいだ`, "skill"); b.fx({ k: "guard", id: u.id }); } },
+  reaper:    { name: "刈り取り", cost: 4, val: 28, up: { val: 36 }, tgt: "none", heavy: 1, d: v => `敵全体に${v}。HPが25%以下になった敵はそのまま倒す`,
+    use: (b, u, t, v) => { for (const e of b.alive(b.foes(u))) { b.hit(u, e, v, false); if (e.hp > 0 && e.hp <= e.max * 0.25) { b.say(`${e.name} を刈り取った`, "skill"); b.hit(u, e, e.hp * 3 + 40, false, false, false, { noArmor: true }); } } } },
   // ---- 解放キャラの固有スキル ----
   snipe:     { name: "精密狙撃", cost: 3, val: 55, up: { val: 70 }, tgt: "enemy", d: v => `敵単体に${v}ダメージ。装甲を無視`,
     use: (b, u, t, v) => { b.hit(u, t, v, true, false, false, { noArmor: true }); } },
@@ -167,6 +174,7 @@ const TRAITS = {
   perch:      { name: "狙撃位置", desc: "単体攻撃で受けるダメージ-30%", self: { dmgIn: (v, b, u, c) => c.single ? v * 0.7 : v } },
   vampire:    { name: "吸血", desc: "与えたダメージの35%だけ自分を回復", self: { afterHit: (b, u, t, d) => { const h = b.heal(u, Math.floor(d * 0.35)); if (h > 0) { b.say(`${u.name} のHP+${h}(吸血)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } } } },
   command:    { name: "指揮官", desc: "戦闘の1ターン目、AP+3", mod: { turnAp: (v, b, c) => c.turn === 1 ? v + 3 : v } },
+  laststand:  { name: "しぶとさ", desc: "1戦闘に1回、倒れるダメージを受けてもHP1で踏みとどまる", self: { lethal: true } },
   plated:     { name: "装甲服", desc: "受けるダメージ-15%", self: { dmgIn: v => v * 0.85 } },
 };
 
@@ -225,6 +233,16 @@ const RELICS = {
   wallet:   { name: "トレーダーの信頼", desc: "トレーダーの価格が25%安くなる" },
   painkill: { name: "鎮痛剤ボトル", desc: "スキル回復で、戦闘開始時のHP+20まで回復できる", mod: { healCapBonus: v => v + 20 } },
   armor:    { name: "重装アーマー", desc: "全員の最大HP+25、ただし速度-2" },
+  // ---- 実績で解放されるレリック ----
+  goggles:  { name: "戦術ゴーグル", desc: "戦闘開始時に索敵(2ターンの間、敵の行動がすべて見える)",
+    on: { afterPlan: b => { if (b.turn !== 1) return; b.scoutLeft = Math.max(b.scoutLeft || 0, 2); b.reveal = true; b.say("戦術ゴーグル: 敵の動きを読んだ", "skill"); } } },
+  adrenal:  { name: "アドレナリン注射器", desc: "HPが半分以下の味方の与ダメージ1.25倍", mod: { dmgOut: (v, b, c) => c.src.hp > 0 && c.src.max && c.src.hp <= c.src.max / 2 ? v * 1.25 : v } },
+  ceramic:  { name: "セラミックプレート", desc: "味方が受けるダメージ-10%", mod: { dmgIn: v => v * 0.9 } },
+  flare:    { name: "信号弾", desc: "1ターン目、敵全員の行動を最後に回す",
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const e of b.alive(b.enemies)) e.suppressed = true; b.say("信号弾: 敵が足を止めた", "skill"); } } },
+  lootbag:  { name: "戦利品袋", desc: "戦闘で得るクレジット+30%" },
+  manual:   { name: "野戦教本", desc: "スキルを覚えるときの候補が4つになる" },
+  surgeon:  { name: "外科キット", desc: "ステージ突破時、全員のHPが全回復する(上位難易度の報酬)" },
 };
 
 // ---- 味方キャラ(skillsの先頭が初期スキル、残りは道中で覚える候補) ----
@@ -246,6 +264,7 @@ const PARTY_ALL = [
   { name: "Mirash", cls: "recon", fac: "元ボス", role: "狙撃手", hp: 92, spd: 9, atk: 22, trait: "perch", skills: ["silent", "snipe", "smoke"], note: "遠くから確実に削る", named: true },
   { name: "Doktor Ven", cls: "support", fac: "元ボス", role: "闇医者", hp: 115, spd: 11, atk: 18, trait: "vampire", skills: ["toxin", "transfuse", "aid"], note: "毒と血で戦う", named: true },
   { name: "Commander Vorne", cls: "support", fac: "元ボス", role: "指揮官", hp: 120, spd: 10, atk: 20, trait: "command", skills: ["order", "rally", "barrage"], note: "味方を動かし、砲撃を呼ぶ", named: true },
+  { name: "Sable", cls: "assault", fac: "傭兵", role: "斬り込み", hp: 95, spd: 13, atk: 22, trait: "laststand", skills: ["blitz", "feint", "reaper"], note: "先に動き、倒れない", named: true },
   { name: "OBS Operator", cls: "assault", fac: "OBSIDIAN", role: "突入兵", hp: 115, spd: 12, atk: 20, trait: "plated", skills: ["apShot", "entry", "double"], note: "護衛も装甲も抜く", named: true },
 ];
 const SKILL_CAP = 3;

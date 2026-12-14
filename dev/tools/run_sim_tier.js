@@ -2,7 +2,7 @@ const E = require("../../engine.js");
 const comp = process.argv[2].split(","), N = +process.argv[3] || 30;
 const where = {}, bossRes = {}; let clear = 0, gate = 0, tru = 0, fr = [0,0,0,0]; const hpAt = {};
 for (let i = 0; i < N; i++) {
-  const r = new E.Run(+(process.env.S0||9000) + i, comp); let g = 0;
+  const r = new E.Run(+(process.env.S0||9000) + i, comp, { diff: process.env.DIFF || "silver", lockedRelics: process.env.LOCK ? ["goggles","adrenal","ceramic","flare","lootbag","manual","surgeon"] : [] }); let g = 0;
   while (!["over", "clear"].includes(r.phase) && g++ < 600) {
     if (r.phase === "map") {
       const hpr = r.members.reduce((s, u) => s + u.hp, 0) / r.members.reduce((s, u) => s + u.max, 0);

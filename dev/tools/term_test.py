@@ -23,7 +23,7 @@ with sync_playwright() as p:
             # prefer progressing options
             pref=[i for i,l in enumerate(labels) if not l.startswith("状態") and not l.startswith("◀") and not l.startswith("やめる") and not l.startswith("戻る") and "画面効果" not in l and "文字送り" not in l]
             if mt.startswith("> VERSK"): i=[k for k,l in enumerate(labels) if l.startswith("出撃")][0]
-            elif "難易度" in mt: i=[k for k,l in enumerate(labels) if "シルバー" in l][0]
+            elif "難易度" in mt: i=[k for k,l in enumerate(labels) if "PATROL" in l][0]
             elif "分隊を編成" in mt: i=[k for k,l in enumerate(labels) if "出撃" in l][0]
             elif "所持" in mt and rnd.random()<0.5: i=[k for k,l in enumerate(labels) if "店を出る" in l][0]
             else: i=rnd.choice(pref) if pref else 0
