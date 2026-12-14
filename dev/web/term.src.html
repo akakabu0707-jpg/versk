@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#000000">
+<title>VERSK 封鎖区画</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 野戦用の古いモノクロ端末。白い燐光、静かで、危険だけが赤く点滅する
+   IDEA: 防水ケースに入ったモノクロのブラウン管。上に計器、中央にログ、右下に親指で押すキー
+   PICTURE: 画面全体が1台の端末。走査線、にじみ、周辺減光、丸い角。被弾すると対象が反転点滅
+   COLOUR+TYPE: 黒地に白の燐光、灰で過去、赤は危険だけ。DotGothic16
+   LAYOUT: HUD(左=味方/右=敵) → ログ(伸縮) → 右下コマンド。縦持ち片手前提 */
+:root{color-scheme:dark;--bg:#000;--scr:#0b0b0b;--w:#f2f2f2;--w2:#9a9a9a;--w3:#444;--r:#ff5b4d;--c:#62e6ff;--y:#ffd75e}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--w);overflow:hidden}
+body{font:17px/1.45 "DotGothic16","MS Gothic","Osaka-Mono",monospace;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.dev{height:100dvh;display:flex;justify-content:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.crt{position:relative;width:100%;max-width:540px;height:100%;background:radial-gradient(ellipse at 50% 45%,#1a1a1a 0%,var(--scr) 55%,#000 100%);
+  border-radius:22px/28px;overflow:hidden;display:flex;flex-direction:column;box-shadow:inset 0 0 70px rgba(0,0,0,.95),inset 0 0 8px rgba(255,255,255,.12)}
+@media(min-width:580px){.dev{padding:18px}.crt{border:10px solid #1c1c1c;box-shadow:inset 0 0 70px rgba(0,0,0,.95),0 0 0 2px #2e2e2e,0 20px 60px #000}}
+/* ブルーム: 文字色そのものを3段階ににじませる(芯/近い光/遠い光) */
+.fx .crt *{text-shadow:0 0 1px currentColor,0 0 8px color-mix(in srgb,currentColor 40%,transparent)}
+.fx .bar,.fx .op{box-shadow:0 0 8px color-mix(in srgb,currentColor 16%,transparent),inset 0 0 6px color-mix(in srgb,currentColor 8%,transparent)}
+.fx .bar i{box-shadow:0 0 6px color-mix(in srgb,var(--w) 45%,transparent)}
+.fx .en .bar i{box-shadow:0 0 6px color-mix(in srgb,var(--r) 50%,transparent)}
+.glass{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:36fr 20fr 44fr;border-radius:inherit}
+.sv{position:relative;overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.sv::-webkit-scrollbar{display:none}
+.sc{position:relative}
+.fx .crt::after{content:"";position:absolute;inset:0;z-index:6;pointer-events:none;border-radius:inherit;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.6) 100%);animation:flick 5s infinite steps(1)}
+/* ガラスの映り込み(左上の淡い反射)と、ごく薄い粒子ノイズ。どちらも静止画なので軽い */
+.fx .crt::before{content:"";position:absolute;inset:0;z-index:5;pointer-events:none;border-radius:inherit;
+  background:radial-gradient(120% 60% at 18% 0%,rgba(255,255,255,.07) 0%,rgba(255,255,255,.025) 35%,transparent 60%),var(--grain,none);background-size:auto,160px 160px}
+@keyframes flick{0%,100%{opacity:1}47%{opacity:.85}48%{opacity:1}83%{opacity:.93}}
+.crt.shake{animation:shake .35s}
+@keyframes shake{20%{transform:translate(-5px,2px)}40%{transform:translate(4px,-3px)}60%{transform:translate(-3px,1px)}80%{transform:translate(2px,2px)}}
+.dim{color:var(--w2)}.red{color:var(--r)}.cy{color:var(--c)}.yl{color:var(--y)}
+.blink{animation:bl 1s infinite steps(1)}@keyframes bl{50%{visibility:hidden}}
+</style>
+<div class="dev" id="dev"><div class="crt" id="crt"><div class="glass" id="glass">
+
+<style>
+.hud{border-bottom:1px dashed var(--w3);font-size:15px;line-height:1.35}
+.hud .sc{padding:12px 18px 8px}
+/* 敵が3体以上: 行を詰める(収まらない分はHUDをスワイプ) */
+.cols.many .u{padding:2px 5px 2px;margin-bottom:1px}
+.cols.many .u.en .x{font-size:12.5px;line-height:1.25}
+/* HUDが収まらないときの目印 */
+.hud.more .sc::after{content:"▼";position:sticky;bottom:0;display:block;height:14px;margin-top:-14px;text-align:center;font-size:12px;color:var(--y);animation:bl 1.2s infinite steps(1);pointer-events:none}
+.hl{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.colh{font-size:12.5px;color:var(--w2);margin-bottom:2px}
+.colh.e{text-align:right}
+.u{position:relative;padding:3px 5px 4px;border:1px solid transparent;border-radius:3px;margin-bottom:3px}
+.u .n{display:flex;justify-content:space-between;gap:6px;white-space:nowrap}
+.u .n b{font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.u .x{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.3em}
+.u.en .n b{color:var(--r)}
+.u.en .x{white-space:normal;overflow:visible}
+.u.now{border-color:var(--y)}
+.u.dead{opacity:.3}
+.bar{display:block;height:9px;border:1px solid var(--w2);position:relative;margin:2px 0}
+.bar i{position:absolute;inset:1px auto 1px 1px;background:repeating-linear-gradient(90deg,var(--w) 0 5px,transparent 5px 7px)}
+.en .bar{border-color:#8f3a32}.en .bar i{background:repeating-linear-gradient(90deg,var(--r) 0 5px,transparent 5px 7px)}
+.pips{letter-spacing:1px}
+.rl{font-size:13px;color:var(--w2);line-height:1.4}
+/* 演出 */
+.u.hit{animation:hit .5s steps(2) 2}
+@keyframes hit{50%{background:var(--w);color:var(--scr)}}
+.en.hit{animation:hitE .5s steps(2) 2}
+@keyframes hitE{50%{background:var(--r);color:var(--scr)}}
+.u.heal{animation:heal .9s steps(3)}
+@keyframes heal{0%{box-shadow:0 0 0 0 var(--c)}30%{box-shadow:0 0 14px 2px var(--c)}100%{box-shadow:0 0 0 0 transparent}}
+.u.guard{animation:grd .8s steps(2)}
+@keyframes grd{0%,60%{border-color:var(--w)}100%{border-color:transparent}}
+.u.miss{animation:miss .6s steps(3)}
+@keyframes miss{30%{left:6px}60%{left:-4px}}
+.u.down{animation:down .9s forwards}
+@keyframes down{0%{visibility:visible}30%{visibility:hidden}45%{visibility:visible}60%{visibility:hidden}75%{visibility:visible}}
+.pop{position:absolute;right:6px;top:-2px;font-size:19px;pointer-events:none;animation:pop 1.1s steps(5) forwards;z-index:3;--pc:var(--w);color:var(--pc)}
+.pop.h{--pc:var(--c)}.pop.d{--pc:var(--w)}.en .pop.d{--pc:var(--r)}.pop.b{--pc:#c58cff}
+@keyframes pop{0%{top:8px;color:transparent}15%{color:var(--pc)}75%{color:var(--pc)}100%{top:-16px;color:transparent}}
+/* 行動中のキャラ(誰が動いているか)・全体攻撃・デバフ */
+.u.acting{border-color:var(--y);background:rgba(255,215,94,.08)}
+.u .actl{color:var(--y);font-size:12.5px;border:1px solid var(--y);padding:0 3px;margin-right:3px}
+.u .actl.aoe{color:var(--r);border-color:var(--r)}
+.u.debuff{animation:deb .9s steps(2) 2}
+@keyframes deb{50%{border-color:#c58cff;background:rgba(197,140,255,.22)}}
+.u.tgt{border-color:var(--w2)}
+.gmark{font-size:12px;border:1px solid var(--w2);padding:0 3px;margin-left:3px}
+</style>
+<header class="hud sv" id="hudV"><div class="sc" id="hud"></div></header>
+
+<style>
+.log{font-size:17px}
+.log .sc{padding:8px 18px 6px}
+.ln{white-space:pre-wrap;word-break:break-all;min-height:1.45em}
+.ln.old{color:#6f6f6f}
+.ln.head{margin-top:8px;color:var(--y)}.ln.old.head{color:#8c7838}
+.ln.hurt,.ln.warn{color:var(--r)}.ln.old.hurt,.ln.old.warn{color:#8a4741}
+.ln.heal{color:var(--c)}.ln.old.heal{color:#3a8394}.ln.miss{color:var(--w2)}.ln.sys,.ln.down{color:var(--y)}.ln.old.sys,.ln.old.down{color:#8c7838}.ln.skill{color:#fff}
+.cur::after{content:"█";animation:bl 1s infinite steps(1);margin-left:2px}
+</style>
+<main class="log sv" id="logV"><div class="sc" id="log" aria-live="polite"></div></main>
+
+<style>
+.menu{border-top:1px dashed var(--w3)}
+.menu .sc{min-height:100%;padding:6px 18px 24px;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-end;gap:6px}
+.mt{align-self:flex-end;font-size:14px;color:var(--w2);text-align:right;max-width:100%}
+.ops{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:min(84%,400px)}
+.op{min-height:52px;padding:7px 12px;text-align:right;border:1px solid var(--w2);background:rgba(255,255,255,.04);border-radius:4px;line-height:1.3}
+.op b{font-weight:400;display:block;font-size:18px}
+.op small{display:block;font-size:13.5px;color:var(--w2)}
+.op:active,.op:focus-visible{background:var(--w);color:#000;outline:none}
+.op:active small,.op:focus-visible small{color:#000}
+.op:disabled{opacity:.3}
+.op.main{border-color:var(--y);color:var(--y);background:rgba(255,215,94,.1)}
+.op.main small{color:#b59a45}
+.op.warn{border-color:var(--r);color:var(--r)}
+.op.on{background:rgba(255,255,255,.2)}
+/* キーボードで選んでいる項目 */
+.op.kb{border-color:var(--y);box-shadow:0 0 0 1px var(--y),0 0 12px color-mix(in srgb,var(--y) 35%,transparent)}
+.op.kb b::before{content:"▶ ";color:var(--y)}
+.keys{align-self:flex-end;font-size:12px;color:var(--w3)}
+</style>
+<nav class="menu sv" id="menuV" aria-label="コマンド"><div class="sc" id="menu"></div></nav>
+
+</div></div></div>
+
+<script>
+/*ENGINE*/
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const PREF = { fx: true, speed: 14, tempo: 1 };
+try { Object.assign(PREF, JSON.parse(localStorage.getItem("versk-term") || "{}")); } catch (e) {}
+const savePref = () => { try { localStorage.setItem("versk-term", JSON.stringify(PREF)); } catch (e) {} };
+const applyFx = () => { $("dev").classList.toggle("fx", !!PREF.fx); };
+// 粒子ノイズを一度だけ作って背景に使う
+(() => { try { const c = document.createElement("canvas"); c.width = c.height = 160; const x = c.getContext("2d"), im = x.createImageData(160, 160);
+  for (let k = 0; k < im.data.length; k += 4) { const v = Math.random() * 255; im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = Math.random() < 0.5 ? 10 : 0; }
+  x.putImageData(im, 0, 0); document.documentElement.style.setProperty("--grain", `url(${c.toDataURL()})`); } catch (e) {} })();
+applyFx();
+CFG.healRule = "cap";
+let party = [...CFG_DEFAULT.party];
+// 実績(周回をまたいで残る解放状況)
+const META_KEY = "versk-term-meta";
+let META = newMeta();
+try { const m = JSON.parse(localStorage.getItem(META_KEY) || "null"); if (m && m.v === newMeta().v) META = { ...newMeta(), ...m }; } catch (e) {}
+const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(META)); } catch (e) {} };
+const charOpen = n => isUnlocked(META, "char", n);
+try { const p = JSON.parse(localStorage.getItem("versk-term-party") || "null"); if (Array.isArray(p) && p.length === 3 && p.every(n => PARTY_ALL.some(q => q.name === n) && charOpen(n))) party = p; } catch (e) {}
+
+// ---------- スクロール(ネイティブ。下に続きがあるかの目印だけ付ける) ----------
+function scroller(outer) {
+  const max = () => Math.max(0, outer.scrollHeight - outer.clientHeight);
+  const mark = () => outer.classList.toggle("more", max() - outer.scrollTop > 2);
+  outer.addEventListener("scroll", mark, { passive: true });
+  new ResizeObserver(mark).observe(outer); new ResizeObserver(mark).observe(outer.firstElementChild);
+  return {
+    get y() { return outer.scrollTop; }, set y(n) { outer.scrollTop = n; mark(); },
+    bottom() { outer.scrollTop = outer.scrollHeight; mark(); }, top() { outer.scrollTop = 0; mark(); }, refresh: mark,
+    show(el) { const t = el.offsetTop, b = t + el.offsetHeight, h = outer.clientHeight; if (t < outer.scrollTop) outer.scrollTop = t - 6; else if (b > outer.scrollTop + h) outer.scrollTop = b - h + 6; mark(); },
+  };
+}
+const hudS = scroller($("hudV")), logS = scroller($("logV")), menuS = scroller($("menuV"));
+
+// ---------- ログ(1文字ずつ打ち出す。行ごとに演出を呼べる) ----------
+const logEl = $("log"), queue = [];
+let typing = false, skip = false, idleFns = [];
+function print(t, cls = "", on, wait) { queue.push({ t, cls, on, wait }); if (!typing) pump(); }
+function trim() { while (logEl.children.length > 220) logEl.firstChild.remove(); }
+function toBottom() { logS.bottom(); }
+function pump() {
+  const it = queue.shift();
+  if (!it) { typing = false; skip = false; setCursor(); const f = idleFns; idleFns = []; f.forEach(fn => fn()); return; }
+  typing = true;
+  if (it.on) it.on();
+  const d = document.createElement("div"); d.className = "ln " + it.cls; logEl.appendChild(d); trim();
+  if (skip || !PREF.speed) { d.textContent = it.t; toBottom(); return pump(); }
+  // 書き換えは約50msに1回にまとめる(湾曲フィルターは書き換えのたびに画面全体を描き直すため)
+  let i = 0; const TICK = 50, per = Math.max(2, Math.round(TICK / PREF.speed * 2));
+  const step = () => {
+    if (skip) { d.textContent = it.t; toBottom(); return pump(); }
+    i += per; d.textContent = it.t.slice(0, i); toBottom();
+    if (i < it.t.length) setTimeout(step, TICK); else setTimeout(pump, it.wait != null ? it.wait : it.on ? PREF.speed * 9 : PREF.speed * 2);
+  };
+  step();
+}
+function whenIdle(fn) { if (!typing && !queue.length) fn(); else idleFns.push(fn); }
+function flush() { if (typing || queue.length) skip = true; }
+function setCursor() { for (const c of logEl.querySelectorAll(".cur")) c.classList.remove("cur"); const l = logEl.lastElementChild; if (l) l.classList.add("cur"); }
+function ageLog() { for (const c of logEl.children) c.classList.add("old"); }
+$("logV").addEventListener("click", flush);
+
+// ---------- 状態 ----------
+let R = null, B = null, screen = "title", sel = [], ci = 0, pending = null, upMode = null, logIdx = 0, playing = false;
+const disp = new Map(); // 演出中に表示するHP(解決結果を1行ずつ反映)
+let actingId = null, actingAoe = false; // 演出中: いま行動しているキャラと、それが全体攻撃か
+const hpOf = u => disp.has(u.id) ? disp.get(u.id) : u.hp;
+const bar = (u) => `<span class="bar"><i style="width:calc(${Math.max(0, hpOf(u)) / u.max * 100}% - 2px)"></i></span>`;
+const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `射撃→${a.target.name}` : a.kind === "guard" ? "ガード"
+  : a.kind === "item" ? ITEMS[a.item].name + (a.target ? `→${a.target.name}` : "") : skOf(a.actor, a.skill).name + (a.target ? `→${a.target.name}` : "");
+
+// ---------- HUD(左=味方、右=敵 / 戦闘外は右に所持品とレリック) ----------
+function unitAlly(u, i) {
+  const a = B && sel[i], aimed = B && !B.result && !playing && B.threatened(u);
+  const st = [u.stunNow && B && !B.result ? "<span class=red>気絶</span>" : "", u.suppressed && B && !playing ? "<span class=red>制圧</span>" : "", u.bleed ? "<span class=red>出血</span>" : "", u.fract ? "<span class=red>骨折</span>" : "", aimed ? "<span class=red>◆狙</span>" : "", B && !B.result && !playing && u.hp > 0 && u.noGuard ? "<span class=red>ガード不可</span>" : "", B && !B.result && !playing && u.hp > 0 && u.locked ? "<span class=red>スキル封じ</span>" : "", B && !B.result && u.hp > 0 && artilleryOn(B, u) ? "<span class=\"red blink\">砲撃目標</span>" : ""].filter(Boolean).join(" ");
+  const act = playing && actingId === u.id;
+  const sub = a && !playing ? `<span class="cy">${esc(actText(a))}</span>` : (act ? `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>` : "") + (u.guard && playing ? `<span class="gmark">防御</span>` : "");
+  const cur = B && screen === "battle" && !playing && i === ci && u.hp > 0 && !B.result;
+  return `<div class="u ${hpOf(u) <= 0 ? "dead" : ""} ${cur ? "now" : ""} ${act ? "acting" : ""}" data-id="${u.id}"><div class="n"><b>${cur ? "▶" : ""}${esc(u.name)}</b><span>${Math.max(0, hpOf(u))}</span></div>${bar(u)}<div class="x">${st} ${sub}</div></div>`;
+}
+function unitEnemy(e) {
+  const its = B.intents.filter(a => a.actor === e);
+  let x = "";
+  if (hpOf(e) <= 0) x = e.escaped ? "逃走" : "撃破";
+  else if (playing && actingId === e.id) x = `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>`;
+  else if (playing && e.guard) x = `<span class="gmark">防御</span>`;
+  else if (its.length && !B.result && !playing) x = its.map(it => { const s = B.intentShort(it); return `<span class="${s.warn === 2 ? "red blink" : s.warn ? "red" : ""}">${esc(s.t)}</span>`; }).join(" / ");
+  const extra = (e.mark > 0 && e.hp > 0 ? " <span class=yl>◎</span>" : "") + (e.bonus ? ` 攻+${e.bonus}` : "") + (e.armor > 0 ? ` <span class=dim>装${e.armor}</span>` : "") + (e.poison > 0 ? ` <span style="color:#c58cff">毒${e.poison}</span>` : "") + (e.lacer > 0 ? ` <span class=red>出血${e.lacer}</span>` : "") + (e.shellIn > 0 ? ` <span class="red blink">砲撃${e.shellIn === 1 ? "着弾" : "予定"}</span>` : "");
+  return `<div class="u en ${hpOf(e) <= 0 ? "dead" : ""} ${playing && actingId === e.id ? "acting" : ""}" data-id="${e.id}"><div class="n"><b>${esc(e.name)}</b><span>${Math.max(0, hpOf(e))}</span></div>${bar(e)}<div class="x">${hpOf(e) > 0 && extra ? `<span class="tags">${extra.trim()}</span> ` : ""}${x}</div></div>`;
+}
+function hud() {
+  const h = $("hud");
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.5</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
+  const top = `<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
+  if (screen === "battle" && B) {
+    const free = B.ap - sel.reduce((s, a) => s + (a ? B.cost(a) : 0), 0);
+    const pips = "■".repeat(Math.max(0, free)) + `<span class="dim">${"▧".repeat(B.ap - free)}${"□".repeat(Math.max(0, B.apMax() - B.ap))}</span>`;
+    h.innerHTML = `<div class="hl">${top}<span>AP <span class="pips">${pips}</span></span></div>
+      <div class="cols ${B.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${B.party.map(unitAlly).join("")}</div>
+      <div><div class="colh e">敵</div>${B.enemies.map(unitEnemy).join("")}</div></div>`;
+    return;
+  }
+  h.innerHTML = `<div class="hl">${top}<span class="dim">物資${R.items.length}/5</span></div>
+    <div class="cols"><div><div class="colh">味方</div>${R.members.map(u => unitAlly(u, -1)).join("")}</div>
+    <div><div class="colh e">装備</div><div class="rl">${R.items.map(k => esc(ITEMS[k].name)).join("<br>") || "物資なし"}</div>
+    ${R.relics.length ? `<div class="rl" style="margin-top:4px">${R.relics.map(r => `<span class="cy">◇${esc(RELICS[r].name)}</span>`).join("<br>")}</div>` : ""}</div></div>`;
+}
+// 演出: 対象を点滅させ、ダメージ数字を浮かべる
+function playFx(f) {
+  if (!f) return;
+  if (f.k === "shake") { const c = $("crt"); c.classList.remove("shake"); void c.offsetWidth; c.classList.add("shake"); return; }
+  if (f.hp != null) disp.set(f.id, f.hp);
+  hud();
+  const el = document.querySelector(`[data-id="${f.id}"]`); if (!el) return;
+  el.classList.add(f.k);
+  if (f.k === "hit" || f.k === "heal") {
+    const p = document.createElement("span"); p.className = "pop " + (f.k === "hit" ? "d" : "h");
+    p.textContent = f.k === "hit" ? `-${f.d}` : "+"; el.appendChild(p);
+    if (f.k === "hit" && f.id[0] === "p" && f.d >= 30) playFx({ k: "shake" });
+  }
+  if (f.k === "guard") { const g = document.createElement("span"); g.className = "pop h"; g.textContent = "▣"; el.appendChild(g); }
+}
+
+// ---------- 途中保存 ----------
+const SAVE_KEY = "versk-term-save";
+function persist() {
+  try {
+    if (R && !["over", "clear"].includes(R.phase)) localStorage.setItem(SAVE_KEY, saveRun(R));
+    else localStorage.removeItem(SAVE_KEY);
+  } catch (e) {}
+}
+function savedRun() { try { const s = localStorage.getItem(SAVE_KEY); return s ? loadRun(s) : null; } catch (e) { return null; } }
+function resume() {
+  const r = savedRun(); if (!r) { print("保存データを読めなかった。", "warn"); return title(); }
+  R = r; ageLog(); print(`── 再開: ${R.members.map(u => u.name).join(" / ")} ──`, "head");
+  if (R.phase !== "battle") return route();
+  B = R.battle; screen = "battle"; logIdx = B.log.length; disp.clear();
+  print(`${({ battle: "戦闘", elite: "強敵", boss: "ボス戦" })[R.battleKind]}の途中から(ターン${B.turn})`, "dim");
+  if (B.result) { hud(); return menu("> 戦闘終了", [{ label: B.result === "win" ? "戦利品へ ▶" : "結果 ▶", cls: "main", go: () => { R.endBattle(); B = null; route(); } }]); }
+  sel = B.party.map(u => u.hp > 0 && u.stunNow ? { actor: u, kind: "wait" } : null); pending = null; ci = nextIdx(-1);
+  choose();
+}
+
+// ---------- メニュー ----------
+let ops = [];
+let kb = -1; // キーボードで選んでいる項目(初期は一番下=親指の位置と同じ)
+function menu(title, list, keep) {
+  const prevKb = kb, prevY = menuS.y;
+  ops = list;
+  if (R && !playing) persist();
+  kb = -1; for (let i = list.length - 1; i >= 0; i--) if (!list[i].dis) { kb = i; break; }
+  if (keep && prevKb >= 0 && prevKb < list.length && !list[prevKb].dis) kb = prevKb; // 同じ画面の描き直しでは位置を保つ
+  $("menu").innerHTML = `<div class="mt">${esc(title)}</div><div class="ops">${list.map((o, i) =>
+    `<button class="op ${o.cls || ""} ${i === kb ? "kb" : ""}" data-i="${i}" ${o.dis ? "disabled" : ""}><b>${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("")}</div>`
+    + `<div class="keys">W/S: 選ぶ  Shift: 決定</div>`;
+  if (keep) menuS.y = prevY; else menuS.bottom();
+  toBottom();
+}
+function moveKb(d) {
+  if (!ops.length) return;
+  let i = kb;
+  for (let n = 0; n < ops.length; n++) { i = (i + d + ops.length) % ops.length; if (!ops[i].dis) break; }
+  if (ops[i].dis) return;
+  kb = i;
+  for (const b of $("menu").querySelectorAll(".op")) b.classList.toggle("kb", +b.dataset.i === kb);
+  const el = $("menu").querySelector(`.op[data-i="${kb}"]`); if (el) menuS.show(el);
+}
+// キーボード: W/↑で上、S/↓で下、Shift(またはEnter)で決定。ログの早送りはSpace
+document.addEventListener("keydown", e => {
+  if (e.repeat && e.key === "Shift") return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (k === "w" || k === "ArrowUp") { e.preventDefault(); moveKb(-1); }
+  else if (k === "s" || k === "ArrowDown") { e.preventDefault(); moveKb(1); }
+  else if (k === "Shift" || k === "Enter") {
+    e.preventDefault();
+    const o = ops[kb]; if (!o || o.dis) return;
+    if (!o.keep) flush(); o.go();
+  }
+  else if (k === " ") { e.preventDefault(); flush(); }
+});
+$("menu").addEventListener("click", e => {
+  const b = e.target.closest(".op"); if (!b || b.disabled) return;
+  kb = +b.dataset.i; const o = ops[kb]; if (!o.keep) flush(); o.go();
+});
+
+// ---------- タイトル ----------
+function title() {
+  screen = "title"; R = null; B = null; hud(); hudS.top();
+  const sv = savedRun();
+  menu("> VERSK", [
+    { label: `実績 ${META.unlocked.length}/${UNLOCKS.length}`, sub: "解放条件と記録", go: () => { showMeta(); } },
+    { label: "設定", sub: "画面効果・文字送り・戦闘のテンポ", go: settings },
+    { label: "出撃", sub: sv ? "新しく始める(保存中の続きは消える)" : "難易度と分隊を選んで出撃", cls: sv ? "" : "main", go: difficulty },
+    ...(sv ? [{ label: "続きから ▶", sub: `${sv.members.map(u => u.name).join("・")} / S${sv.stage} ${sv.step >= sv.steps ? "ボス" : `地点${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
+  ]);
+}
+const TEMPO = { 0: "はやい", 1: "ふつう", 2: "ゆっくり" };
+function settings(keep) {
+  menu("> 設定", [
+    { label: "◀ 戻る", go: title },
+    { label: `画面効果: ${PREF.fx ? "ON" : "OFF"}`, sub: "光のにじみ・周辺減光・映り込み・ちらつき", go: () => { PREF.fx = !PREF.fx; savePref(); applyFx(); settings(true); } },
+    { label: `文字送り: ${PREF.speed ? (PREF.speed > 20 ? "ゆっくり" : "ふつう") : "なし"}`, sub: "ログをタップすると早送り", go: () => { PREF.speed = PREF.speed === 14 ? 30 : PREF.speed === 30 ? 0 : 14; savePref(); settings(true); } },
+    { label: `戦闘のテンポ: ${TEMPO[PREF.tempo]}`, sub: "攻撃・ガード・デバフを1つずつ見せる間(ま)", go: () => { PREF.tempo = (PREF.tempo + 1) % 3; savePref(); settings(true); } },
+  ], keep);
+}
+let diffSel = "silver";
+function difficulty() {
+  print("── 難易度 ──", "head");
+  menu("> 難易度を選ぶ", [
+    { label: "◀ 戻る", go: title },
+    ...DIFFS.slice().reverse().map(d => {
+      const open = diffOpen(META, d.id), prev = DIFFS.find(x => x.id === d.need);
+      return { label: open ? d.name : `[×] ${d.name}`, sub: !open ? `${prev.name}で真のクリア(Exodus Port突破)で解放` : d.ready ? d.desc : "解放済み・中身は準備中",
+        dis: !open || !d.ready, cls: d.id === "silver" ? "main" : "", go: () => { diffSel = d.id; print(`> ${d.name}`, "sys"); squad(); } };
+    }),
+  ]);
+}
+function squad(keep) {
+  if (!keep) print("── 分隊を編成(3人) ──", "head");
+  menu(`> 分隊を編成 ${party.length}/3`, [
+    { label: "◀ 戻る", go: difficulty },
+    ...PARTY_ALL.map(p => !charOpen(p.name) ? { label: `[×] ${p.name}`, sub: (u => `未解放: ${u.cond}${u.need > 1 ? `(${Math.min(u.val(metaTotals(META)), u.need)}/${u.need})` : ""}`)(unlockOf("char", p.name)), dis: true } : ({ label: `${party.includes(p.name) ? "[■]" : "[ ]"} ${p.name}`, sub: `${p.fac} ${p.role} HP${p.hp}・${p.note}${p.trait ? `・特性「${TRAITS[p.trait].name}」` : ""}`, cls: party.includes(p.name) ? "on" : "",
+      go: () => { if (party.includes(p.name)) party = party.filter(x => x !== p.name); else if (party.length < 3) party = PARTY_ALL.map(q => q.name).filter(x => x === p.name || party.includes(x)); else print("3人まで。先に誰かを外す。", "warn"); squad(true); } })),
+    { label: party.length === 3 ? "出撃 ▶" : `あと${3 - party.length}人`, sub: savedRun() ? "保存中の続きは消える" : "", cls: "main", dis: party.length !== 3, go: startRun },
+  ], keep);
+}
+function showMeta() {
+  const t = metaTotals(META);
+  print("── 実績 ──", "head");
+  print(`出撃${t.runs} / 脱出${t.clears}(真のクリア${t.trueClears}) / 強敵撃破${t.elites} / ボス撃破${Object.values(t.bossKills).reduce((a, b) => a + b, 0)}回 / OBSIDIAN撃破${t.obsKills}`, "dim");
+  for (const u of UNLOCKS) { const ok = META.unlocked.includes(u.id), n = Math.min(u.val(t), u.need); print(`${ok ? "◆" : "◇"} ${u.cond}${!ok && u.need > 1 ? `(${n}/${u.need})` : ""} → ${ok ? unlockName(u) : "???"}`, ok ? "heal" : "dim"); }
+}
+function syncMeta() {
+  if (!R) return;
+  const fresh = metaSync(META, R); saveMeta();
+  for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
+}
+function boot() {
+  print("VERSK QUARANTINE TERMINAL v1.5", "sys");
+  print("BOOT... OK  /  RAID LINK... OK", "dim");
+  print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
+  print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
+  title();
+}
+
+// ---------- 連戦 ----------
+function startRun() {
+  try { localStorage.setItem("versk-term-party", JSON.stringify(party)); } catch (e) {}
+  R = new Run((Math.random() * 1e9) | 0, party, { lockedRelics: lockedRelics(META), diff: diffSel });
+  metaStart(META, R); saveMeta();
+  ageLog(); print(`── 出撃: ${party.join(" / ")} ──`, "head");
+  print("各自スキル1つ。HPと物資は持ち越し。", "dim");
+  route();
+}
+function route() {
+  upMode = null;
+  if (R.phase === "battle") return beginBattle();
+  screen = R.phase; syncMeta(); hud();
+  ({ map, reward, trader, event, rest, gate, over: end, clear: end })[R.phase]();
+}
+const statusOp = () => ({ label: "状態を見る", sub: "スキル・レリック", go: showStatus });
+function showStatus() {
+  print("── 状態 ──", "head");
+  for (const u of R.members) {
+    print(`${u.name} HP${u.hp}/${u.max}${u.bleed ? " 出血" : ""}${u.fract ? " 骨折" : ""}`);
+    if (u.trait) print(`  特性「${TRAITS[u.trait].name}」: ${TRAITS[u.trait].desc}`, "cy");
+    for (const s of u.skills) { const k = skOf(u, s); print(`  ${k.name} ${k.cost}AP: ${k.desc}`, "dim"); }
+  }
+  for (const r of R.relics) print(`◇${RELICS[r].name}: ${RELICS[r].desc}`, "heal");
+}
+function map() {
+  ageLog();
+  const boss = R.nodes[0].type === "boss";
+  print(boss ? `── ${MAPS[R.map].bossName}の縄張り ──` : `── ステージ${R.stage} ${MAPS[R.map].name} 地点 ${R.step + 1}/${R.steps} ──`, "head");
+  print(boss ? MAPS[R.map].intro : "次の行き先を選べ。");
+  menu("> 行き先", [
+    statusOp(),
+    ...R.nodes.map((n, i) => {
+      const label = n.type === "boss" ? "ボス戦 ▶" : n.type === "trader" ? `トレーダー: ${n.who}` : NODE[n.type].name;
+      const sub = n.type === "boss" ? MAPS[R.map].bossName : n.type === "trader" ? TRADERS[n.who] : n.type === "elite" ? "スキル3択+レリック" : NODE[n.type].note;
+      return { label, sub, cls: n.type === "elite" || n.type === "boss" ? "warn" : "", go: () => { R.choose(i); print(`> ${label}`, "sys"); route(); } };
+    }),
+  ]);
+}
+function reward() {
+  const rw = R.reward;
+  if (rw.stageClear) print(R.stage === LAST_STAGE ? "*** 通行証を手に、隠しステージ4 Exodus Portへ ***" : `*** ステージ${R.stage} 突破 *** 次はステージ${R.stage + 1}`, "sys");
+  print(`勝利。+${rw.rub}cr${rw.loot.length ? " / " + rw.loot.join("、") : ""}`, "sys");
+  if (rw.relic) print(`◇レリック「${RELICS[rw.relic].name}」: ${RELICS[rw.relic].desc}`, "heal");
+  if (R.offer && R.offer.length) {
+    print("スキルを1つ選べ(覚えるのは選んだ1人だけ)。");
+    menu("> スキル獲得", [statusOp(), { label: "見送る", sub: "+30cr", go: () => { R.takeSkill(null); route(); } },
+      ...R.offer.map((o, i) => { const k = skillInfo(o.s, o.up); return { label: `${o.u.name}: ${o.up ? "強化 " : ""}${k.name}`, sub: `${k.cost}AP ${k.desc}`, go: () => { print(`> ${o.u.name} が ${k.name} を${o.up ? "強化" : "習得"}`, "sys"); R.takeSkill(i); route(); } }; })]);
+  } else menu("> 戦利品", [statusOp(), { label: "次へ ▶", cls: "main", go: () => { R.takeSkill(null); route(); } }]);
+}
+function upgradeOps(done) {
+  const list = [];
+  for (const u of R.members) for (const s of u.skills) if (!u.up.includes(s)) {
+    const k = skillInfo(s, true);
+    list.push({ label: `${u.name}: ${k.name}`, sub: `${k.cost}AP ${k.desc}`, go: () => done({ u, s }) });
+  }
+  return list;
+}
+function trader(keep) {
+  if (!R.shop.shown) { R.shop.shown = true; print(`── トレーダー: ${R.shop.who} ──`, "head"); print(TRADERS[R.shop.who] + "。", "dim"); }
+  if (upMode === "trader") {
+    const gi = R.shop.goods.findIndex(x => x.kind === "upgrade");
+    return menu("> 強化するスキル", [{ label: "やめる", go: () => { upMode = null; trader(); } },
+      ...upgradeOps(arg => { R.buy(gi, arg); print(`> ${arg.u.name} の ${SKILLS[arg.s].name} を強化`, "sys"); upMode = null; hud(); trader(); })]);
+  }
+  menu(`> 所持 ${R.rub}cr`, [statusOp(), ...R.shop.goods.map((x, i) => {
+    let t, d;
+    if (x.kind === "item") { t = ITEMS[x.item].name; d = ITEMS[x.item].desc; }
+    if (x.kind === "skill") { const k = skillInfo(x.s); t = `${x.u.name}: ${k.name}`; d = `習得 ${k.cost}AP ${k.desc}`; }
+    if (x.kind === "upgrade") { t = "スキル強化"; d = "スキル1つを+にする"; }
+    if (x.kind === "heal") { t = "治療"; d = "全員HP+40%、状態異常を治す"; }
+    if (x.kind === "med") { t = "医療物資"; d = "+100"; }
+    if (x.kind === "relic") { t = "◇" + RELICS[x.relic].name; d = RELICS[x.relic].desc; }
+    const full = x.kind === "item" && R.items.length >= 5;
+    return { label: `${t}  ${x.sold ? "済" : x.price + "cr"}`, sub: d + (full ? "(物資がいっぱい)" : ""),
+      dis: x.sold || R.rub < x.price || full || (x.kind === "upgrade" && !R.canUpgrade()),
+      go: () => { if (x.kind === "upgrade") { upMode = "trader"; return trader(); } if (R.buy(i)) print(`> ${t} を購入(-${x.price}cr)`, "sys"); hud(); trader(true); } };
+  }), { label: "店を出る ▶", cls: "main", go: () => { R.next(); route(); } }], keep);
+}
+function event() {
+  const ev = R.eventView();
+  if (R.event.done != null) { print(R.event.done, "sys"); return menu("> ", [statusOp(), { label: "次へ ▶", cls: "main", go: () => { R.next(); route(); } }]); }
+  if (upMode === "event") return menu("> 整備するスキル", [{ label: "やめる", go: () => { upMode = null; event(); } }, ...upgradeOps(arg => { R.eventChoose(1, arg); upMode = null; hud(); event(); })]);
+  if (!R.event.shown) { R.event.shown = true; print(`── ${ev.title} ──`, "head"); print(ev.text); }
+  menu("> どうする", [statusOp(), ...ev.opts.map((o, i) => {
+    const [l, sub] = [o.split("(")[0], (o.match(/\((.*)\)/) || [, ""])[1]];
+    const dis = (R.event.id === "wounded" && i === 0 && !R.items.length) || (R.event.id === "cabin" && i === 1 && !R.canUpgrade()) || (R.event.id === "mayCall" && i === 0 && R.rub < 80) || (R.event.id === "checkpoint" && i === 1 && R.rub < BRIBE);
+    return { label: l, sub, dis, go: () => {
+      if (R.event.id === "cabin" && i === 1) { upMode = "event"; return event(); }
+      print(`> ${l}`, "sys"); R.eventChoose(i); hud(); route();
+    } };
+  })]);
+}
+function gate() {
+  print("── 脱出地点 ──", "head");
+  print(`通行証の断片が${FRAG_NEED}つ揃った。組み立てれば、封鎖部隊OBSIDIANが守るExodus Portに入れる。ここで脱出すれば通常クリア。`);
+  menu("> どうする", [statusOp(),
+    { label: "ここで脱出する", sub: "通常クリアで終了", go: () => { print("> ここで脱出する", "sys"); R.gateChoose(false); route(); } },
+    { label: "Exodus Portへ進む ▶", sub: "隠しステージ4(4地点+ボス)。勝てば真のクリア", cls: "warn", go: () => { print("> Exodus Portへ進む", "sys"); R.gateChoose(true); route(); } }]);
+}
+function rest() { print("物陰で手当てをした。全員HP+50%、骨折が治った。", "heal"); menu("> 安全地帯", [statusOp(), { label: "次へ ▶", cls: "main", go: () => { R.next(); route(); } }]); }
+function end() {
+  persist();
+  const win = R.phase === "clear";
+  print(!win ? `*** 全滅(ステージ${R.stage}) ***` : R.clearType === "true" ? "*** 真のクリア:Exodus Portから脱出した ***" : `*** 脱出成功(通常クリア)***${(R.frags || 0) < FRAG_NEED ? ` 断片${R.frags || 0}/${FRAG_NEED}:3つ揃えると隠しステージへ` : ""}`, win ? "sys" : "warn");
+  print(`ボス${R.stats.bosses || 0}体 / 戦闘${R.stats.battles}(強敵${R.stats.elites}) / 習得${R.stats.skillsGot} / 強化${R.stats.upgrades} / レリック${R.relics.length} / ${R.rub}cr`, "dim");
+  menu("> 終了", [{ label: "新しい連戦 ▶", cls: "main", go: () => { ageLog(); title(); } }]);
+}
+
+// ---------- 戦闘 ----------
+function beginBattle() {
+  B = R.battle; screen = "battle"; logIdx = 0; ageLog(); disp.clear(); hudS.top();
+  const kind = { battle: "戦闘", elite: "強敵", boss: "ボス戦" }[R.battleKind];
+  print(`── ${kind}: ${B.enemies.map(e => e.name).join("・")} ──`, "head");
+  newTurn();
+}
+const TEMPO_MS = { 0: { line: 110, fx: 330, gap: 160 }, 1: { line: 230, fx: 620, gap: 380 }, 2: { line: 380, fx: 950, gap: 560 } };
+function drainBattleLog() {
+  // 行動ごと(seq)に、何人に当てたかを数える(2人以上なら「全体」)
+  const tg = {};
+  for (let i = logIdx; i < B.log.length; i++) { const l = B.log[i]; if (l.seq && l.fx && l.fx.k === "hit" && l.by) (tg[l.seq] = tg[l.seq] || new Set()).add(l.fx.id); }
+  const T = TEMPO_MS[PREF.tempo] || TEMPO_MS[1];
+  for (; logIdx < B.log.length; logIdx++) {
+    const l = B.log[logIdx]; if (l.cls === "head") continue;
+    const nx = B.log[logIdx + 1], last = !nx || nx.seq !== l.seq || nx.by !== l.by;
+    const wait = playing ? (l.fx || l.deb ? T.fx : T.line) + (last && l.by ? T.gap : 0) : null;
+    const aoe = !!(l.seq && tg[l.seq] && tg[l.seq].size >= 2);
+    print(l.t, l.cls, playing ? () => playLine(l, aoe) : (l.fx ? (f => () => playFx(f))(l.fx) : null), wait);
+  }
+}
+function playLine(l, aoe) {
+  if (l.by !== actingId || aoe !== actingAoe) { actingId = l.by; actingAoe = aoe; hud(); }
+  if (l.fx) playFx(l.fx);
+  if (l.deb) {
+    hud(); const el = document.querySelector(`[data-id="${l.deb}"]`);
+    if (el) { el.classList.add("debuff"); const p = document.createElement("span"); p.className = "pop b"; p.textContent = "▼"; el.appendChild(p); }
+  }
+}
+function newTurn() {
+  B.startTurn();
+  for (const e of B.bossWarning()) B.say(`[予兆] ${e.name} の手元で何かが動いた。2ターン後に大技。`, "warn");
+  drainBattleLog();
+  for (const a of B.intents) { const s = B.intentShort(a); if (s.warn === 2) print(`!! ${a.actor.name}: ${s.l || s.t} !!`, "warn"); else if (s.l) print(`${a.actor.name}: ${s.l}`, s.warn ? "warn" : "dim"); }
+  sel = B.party.map(u => u.hp > 0 && u.stunNow ? { actor: u, kind: "wait" } : null); pending = null;
+  for (const u of B.party) if (u.hp > 0 && u.stunNow) print(`${u.name} は気絶していて、このターンは動けない`, "warn");
+  for (const u of B.party) if (u.hp > 0 && u.suppressed) print(`${u.name} は制圧されている(行動が最後に回る)`, "warn");
+  for (const u of B.party) if (u.hp > 0 && u.noGuard) print(`${u.name} は閃光の影響でこのターンはガードできない`, "warn");
+  for (const u of B.party) if (u.hp > 0 && u.locked) print(`${u.name} は通信妨害でこのターンはスキルが使えない`, "warn");
+  ci = nextIdx(-1);
+  choose();
+}
+function freeAp() { return B.ap - sel.reduce((s, a) => s + (a ? B.cost(a) : 0), 0); }
+function itemsLeft() { const left = [...B.items]; for (const a of sel) if (a && a.kind === "item") { const k = left.indexOf(a.item); if (k >= 0) left.splice(k, 1); } return left; }
+function nextIdx(from) { for (let i = from + 1; i < B.party.length; i++) if (B.party[i].hp > 0 && !B.party[i].stunNow) return i; return -1; }
+function prevIdx(from) { for (let i = from - 1; i >= 0; i--) if (B.party[i].hp > 0 && !B.party[i].stunNow) return i; return -1; }
+function choose() {
+  hud();
+  if (ci < 0) return execute();
+  const u = B.party[ci];
+  if (pending) {
+    const p = pending;
+    const pool = p.need === "enemy" ? B.alive(B.enemies) : p.need === "ally" ? B.alive(B.party) : p.need === "down" ? B.party.filter(x => x.hp <= 0) : B.alive(B.party).filter(x => x !== u);
+    return menu(`> ${u.name}: ${p.label} の対象`, [{ label: "戻る", go: () => { pending = null; choose(); } },
+      ...pool.map(t => ({ label: `${t.name}  ${t.hp}/${t.max}`, cls: t.side === "enemy" ? "warn" : "", go: () => setAct({ ...p.base, target: t }) }))]);
+  }
+  const free = freeAp(), left = [...new Set(itemsLeft())];
+  const pick = (base, need, label) => {
+    if (need === "none") return setAct(base);
+    const pool = need === "enemy" ? B.alive(B.enemies) : need === "ally" ? B.alive(B.party) : need === "down" ? B.party.filter(x => x.hp <= 0) : B.alive(B.party).filter(x => x !== u);
+    if (pool.length === 1) return setAct({ ...base, target: pool[0] });
+    pending = { base, need, label }; choose();
+  };
+  const list = [
+    ...(prevIdx(ci) >= 0 ? [{ label: "◀ 前のキャラに戻る", go: () => { ci = prevIdx(ci); sel[ci] = null; choose(); } }] : []),
+    ...left.map(it => ({ label: `${ITEMS[it].name} [物資]`, sub: ITEMS[it].desc, go: () => pick({ actor: u, kind: "item", item: it }, ITEMS[it].tgt, ITEMS[it].name) })),
+    ...u.skills.map(s => { const k = skOf(u, s); return { label: `${k.name} [${k.cost}AP]`, sub: u.locked ? "通信妨害で使えない" : SKILLS[s].tgt === "down" && !B.party.some(x => x.hp <= 0) ? "倒れた味方がいない" : k.desc + (k.pri ? "(先に動く)" : ""), dis: k.cost > free || !!u.locked || (SKILLS[s].tgt === "down" && !B.party.some(x => x.hp <= 0)),
+      go: () => pick({ actor: u, kind: "skill", skill: s }, SKILLS[s].tgt, k.name) }; }),
+    { label: "ガード", sub: u.noGuard ? "閃光で目がくらんでガードできない" : `被ダメ半減・状態異常を防ぐ${CFG.guardAp ? "・狙われていればAP+" + (B.has("mag") ? 2 : 1) : ""}`, dis: !!u.noGuard, go: () => pick({ actor: u, kind: "guard" }, "none") },
+    { label: "射撃", sub: "通常攻撃", cls: "main", go: () => pick({ actor: u, kind: "attack" }, "enemy", "射撃") },
+  ];
+  menu(`> ${u.name} の行動  AP ${free}`, list);
+}
+function setAct(a) { sel[ci] = a; pending = null; ci = nextIdx(ci); choose(); }
+function execute() {
+  flush(); ageLog();
+  for (const u of [...B.party, ...B.enemies]) disp.set(u.id, u.hp); // 解決前のHPから1行ずつ反映
+  B.resolve(sel.filter(Boolean));
+  playing = true; hud();
+  menu("> 交戦中…", [{ label: "早送り ▶▶", keep: true, go: flush }]);
+  print(`── ターン${B.turn} ──`, "head");
+  drainBattleLog();
+  whenIdle(() => {
+    playing = false; disp.clear(); actingId = null; actingAoe = false;
+    if (B.result) {
+      hud();
+      print(B.result === "win" ? `勝利 (${B.turn}ターン)` : "全滅……", B.result === "win" ? "sys" : "warn");
+      menu("> 戦闘終了", [{ label: B.result === "win" ? "戦利品へ ▶" : "結果 ▶", cls: "main", go: () => { R.endBattle(); B = null; route(); } }]);
+    } else newTurn();
+  });
+}
+
+boot();
+}
+</script>
+</body>
+</html>

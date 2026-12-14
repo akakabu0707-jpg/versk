@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>戦闘プロトタイプ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 野戦の作戦端末。静かで実務的、危険だけが赤く光る
+   IDEA: 防水ケースに入った戦術タブレット。敵の予定・AP・味方が一枚の盤に並ぶ
+   PICTURE: 戦闘盤そのもの(敵カード/APゲージ/味方カード)が最上部を占める
+   COLOUR+TYPE: オリーブドラブ地、カーキの文字、信号赤の脅威、黄緑のAP。Barlow Condensed + Noto Sans JP
+   LAYOUT: 盤 → 行動順プレビュー → ログ。設定と自動対戦は下に折りたたみ */
+:root{color-scheme:light dark;
+--bg:light-dark(#e6e1cf,#191b12);--panel:light-dark(#f4f1e4,#23261a);--panel2:light-dark(#d8d2b9,#2d3122);
+--ink:light-dark(#22251a,#e4dcc0);--dim:light-dark(#5c604a,#a39d85);--line:light-dark(#b9b296,#3d422d);
+--red:light-dark(#b8321a,#ff6a45);--ap:light-dark(#4f7a12,#b5e04a);--heal:light-dark(#21755a,#5fd3a8);--sel:light-dark(#2d4a8a,#8fb4ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.num,h1,h2{font-family:"Barlow Condensed","Noto Sans JP",sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:14px max(4vw,14px);border-bottom:1px solid var(--line);background:var(--panel)}
+.top h1{margin:0;font-size:32px;line-height:1.05;font-weight:700;margin-right:auto}
+.top h1 small{display:block;font:400 13px/1.4 "Noto Sans JP",sans-serif;color:var(--dim)}
+select,.btn{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:0 12px;font-size:16px;color:var(--ink)}
+.btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.tabs{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.tab{min-height:44px;padding:0 14px;border:0;background:var(--bg);font-size:15px}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg);font-weight:700}
+[hidden]{display:none!important}
+</style>
+<header class="top">
+  <h1>戦闘プロトタイプ<small>コマンド式ローグライク / 数値はすべて仮</small></h1>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-m="run">連戦モード</button>
+    <button class="tab" role="tab" data-m="single">単発戦闘</button>
+  </div>
+  <select id="enc" aria-label="遭遇"></select>
+  <button class="btn" id="restart">最初から</button>
+</header>
+<style>
+.pick{max-width:1240px;margin:0 auto;padding:12px max(4vw,14px) 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pick span{font-size:13px;color:var(--dim);margin-right:4px}
+.pk{min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:4px 12px;text-align:left;line-height:1.25}
+.pk b{display:block;font:700 18px/1.1 "Barlow Condensed","Noto Sans JP",sans-serif}
+.pk small{font-size:12px;color:var(--dim)}
+.pk.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.pk.on small{color:var(--bg);opacity:.8}
+.pickmsg{font-size:13px;color:var(--red);min-height:1em}
+</style>
+<nav class="pick" aria-label="編成"><span>編成(3人)</span><div id="pick" style="display:contents"></div><span class="pickmsg" id="pickmsg"></span></nav>
+
+<style>
+.runbar{max-width:1240px;margin:0 auto;padding:12px max(4vw,14px) 0;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+.steps{display:flex;gap:4px;align-items:center}
+.steps i{width:22px;height:8px;border-radius:2px;background:var(--panel2)}
+.steps i.d{background:var(--ink)}.steps i.c{background:var(--sel)}.steps i.b{width:30px;background:var(--red)}
+.rub{font:700 26px/1 "Barlow Condensed",sans-serif}
+.inv{display:flex;flex-wrap:wrap;gap:6px;font-size:14px}
+.inv .chip{background:var(--panel)}
+.chip.relic{border-color:var(--ap);color:var(--ink);font-weight:700}
+.relics{display:grid;gap:4px;font-size:14px;margin:0;padding-left:1.2em}
+.rv{max-width:1240px;margin:0 auto;padding:16px max(4vw,14px) 24px;display:grid;gap:16px}
+.rv h2{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.05}
+.rv .lead{margin:0;color:var(--dim);max-width:70ch}
+.opts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.opt{min-height:96px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:14px;text-align:left;display:grid;gap:4px;align-content:start}
+.opt b{font:700 24px/1.05 "Barlow Condensed","Noto Sans JP",sans-serif}
+.opt span{font-size:14px;color:var(--dim)}
+.opt:hover:not(:disabled){border-color:var(--ink)}
+.opt:disabled{opacity:.4;cursor:not-allowed}
+.opt.elite{border-left:5px solid var(--red)}.opt.boss{border-left:5px solid var(--red);background:var(--panel2)}
+.opt .price{font:700 20px/1 "Barlow Condensed",sans-serif;color:var(--ink)}
+.mini{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.mini .card{gap:6px}
+.sk{font-size:14px;line-height:1.35}
+.sk b{font-weight:700}
+.jr{font-size:14px;color:var(--dim);margin:0;padding-left:1.2em}
+</style>
+<div class="runbar" id="runbar"></div>
+<section class="rv" id="runview" aria-live="polite"></section>
+
+<style>
+.board{max-width:1240px;margin:0 auto;padding:18px max(4vw,14px) 8px;display:grid;gap:14px}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.lab{font-size:13px;color:var(--dim);margin:0 0 -6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:grid;gap:8px;align-content:start;position:relative;transition:transform .15s}
+.card.enemy{border-left:5px solid var(--red)}
+.card.dead{opacity:.45}
+.card.targetable{outline:3px dashed var(--sel);outline-offset:2px;cursor:pointer}
+.card.targetable:hover{transform:translateY(-2px)}
+.card .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.card .nm{font:700 24px/1 "Barlow Condensed","Noto Sans JP",sans-serif}
+.card .meta{font-size:13px;color:var(--dim);white-space:nowrap}
+.bar{height:12px;background:var(--panel2);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ink);transition:width .3s}
+.enemy .bar i{background:var(--red)}
+.hpn{font-size:13px;color:var(--dim)}
+.intent{font-size:15px;padding:6px 10px;border-radius:6px;background:var(--panel2)}
+.intent.warn{background:var(--red);color:var(--bg);font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
+.chip{font-size:13px;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}
+.chip.aim{border-color:var(--red);color:var(--red);font-weight:700}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.act{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:6px 8px;text-align:left;font-size:14px;line-height:1.3}
+.act b{display:block;font-size:15px}
+.act .c{color:var(--ap);font-weight:700}
+.act.on{background:var(--sel);color:var(--bg);border-color:var(--sel)}
+.act.on .c{color:var(--bg)}
+.act:disabled{opacity:.35;cursor:not-allowed}
+.act.heavy{border-style:double;border-width:3px}
+.choice{font-size:14px;color:var(--sel);font-weight:700;min-height:1.4em}
+.apbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.apbox .big{font:700 clamp(30px,6vw,44px)/1 "Barlow Condensed",sans-serif}
+.pips{display:flex;gap:5px;flex-wrap:wrap}
+.pip{width:22px;height:22px;border-radius:4px;border:2px solid var(--ap)}
+.pip.f{background:var(--ap)}
+.pip.r{background:repeating-linear-gradient(45deg,var(--ap) 0 3px,transparent 3px 6px)}
+.apnote{font-size:13px;color:var(--dim);flex:1 1 220px}
+</style>
+<main class="board" id="board" aria-live="polite">
+  <div class="inv" id="binv"></div>
+  <p class="lab">敵 — 狙っている相手は見える。何をしてくるかは見えない</p>
+  <div class="row" id="enemies"></div>
+  <div class="apbox">
+    <span class="num big" id="apn">0/9</span>
+    <div class="pips" id="pips"></div>
+    <span class="apnote" id="apnote"></span>
+  </div>
+  <p class="lab">味方 — 全員の行動を選んでから実行</p>
+  <div class="row" id="party"></div>
+</main>
+
+<style>
+.lower{max-width:1240px;margin:0 auto;padding:8px max(4vw,14px) 40px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}
+@media(max-width:760px){.lower{grid-template-columns:minmax(0,1fr)}}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.pane h2{margin:0 0 8px;font-size:22px;line-height:1.1}
+ol.order{margin:0 0 12px;padding-left:1.6em;display:grid;gap:4px}
+ol.order li{font-size:15px}
+ol.order .e{color:var(--red)}
+ol.order .p{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px}
+.log{max-height:360px;overflow-y:auto;font-size:14px;display:grid;gap:2px}
+.log div{padding:1px 0}
+.log .head{font-weight:700;margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
+.log .hurt{color:var(--red)}.log .heal{color:var(--heal)}.log .skill{font-weight:700}
+.log .warn{color:var(--red);font-weight:700}.log .miss{color:var(--dim);font-style:italic}.log .down{font-weight:700}
+.log .new{background:var(--panel2)}
+.result{border:2px solid var(--ink);border-radius:10px;padding:14px;margin-bottom:12px}
+.result strong{font:700 32px/1 "Barlow Condensed","Noto Sans JP",sans-serif;display:block;margin-bottom:6px}
+</style>
+<section class="lower" id="lower">
+  <div class="pane">
+    <h2>行動順</h2>
+    <div id="result"></div>
+    <ol class="order" id="order"></ol>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn main" id="go" disabled>実行</button>
+      <button class="btn" id="clear">選び直す</button>
+    </div>
+  </div>
+  <div class="pane">
+    <h2>戦闘ログ</h2>
+    <div class="log" id="log"></div>
+  </div>
+</section>
+
+<style>
+.extra{max-width:1240px;margin:0 auto;padding:0 max(4vw,14px) 48px;display:grid;gap:14px}
+details.pane summary{cursor:pointer;font:700 22px/1.1 "Barlow Condensed","Noto Sans JP",sans-serif;min-height:32px}
+.sets{display:grid;gap:10px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.sets label{display:flex;gap:10px;align-items:flex-start;font-size:15px}
+.sets input[type=checkbox]{width:22px;height:22px;flex:none;margin-top:2px}
+.sets input[type=number]{width:72px;min-height:40px;font-size:16px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:0 6px}
+.sets small{display:block;color:var(--dim);font-size:13px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:10px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:13px;color:var(--dim);font-weight:400}
+.rules{font-size:15px;margin:8px 0 0;padding-left:1.2em}
+.rules li{margin:3px 0}
+</style>
+<section class="extra">
+  <details class="pane">
+    <summary>今回の変更点と、前回までに入れた要素</summary>
+    <ul class="rules">
+      <li><b>3ステージ(新)</b>…ステージごとにマップを3つから抽選し、最後にそのマップのボス。S1: Harbor Yard(Zarev)/Main Street(Borov)/Old Town(Warden Strak)、S2: North Woods(Mirash)/Plant No.7(Hammerhead)/Ring Mall(Rex)、S3: North Cape(The Hounds)/Old Base(Colonel Grom)/Lakeside Resort(Doktor Ven)。敵勢力にVOLK・Zealot・Garrison・Deserterを追加。スキルが3つ埋まると報酬は強化に。</li>
+      <li><b>PMC 8人</b>…ARGUS(精密・防御・情報)とVOLK(火力・荒っぽさ)×アタッカー/サポーター/タンク/リコン。VOLKは散弾・制圧連射・グレネードランチャー・弾薬補給・スティム・挑発・体当たり・フラッシュバン・仕掛け爆弾。ARGUSにヘッドショットと反撃態勢を追加。</li>
+      <li><b>敵の行動</b>…Strayは弱ると逃走を予告(攻撃せず被ダメ半減、ターンの最後に逃げる。逃がすと報酬-30cr)。ARGUSは遮蔽(被ダメ半減)・手榴弾(1ターン前に予告)・自己治療。ARGUS Heavyは装甲(一撃ごとに軽減、大きな一撃で割れる)。Stray Sniperは照準→狙撃(狙い不明、照準中に15ダメージ与えると外れる)。Zarevは護衛がかばう・金メッキの拳銃(予告→単体58)・護衛全滅で増援・HP半分で乱射。</li>
+      <li><b>レリック</b>…15種。強敵を倒すと1つ、Hazeで購入、イベント「放棄された車両」でも入手。AP・ガード・行動順・情報などのルールを変えるもの中心。</li>
+      <li><b>トレーダー3人(新)</b>…Galt(手榴弾・スキル)、May(治療・医薬品)、Haze(レリック・強化)。誰が来るかはマップで分かる。イベントにGaltの依頼、Mayの往診を追加。</li>
+      <li><b>戦闘中のスキル回復</b>…初期値は「戦闘開始時のHPまで」。APが毎ターン戻るため、制限なしだと戦闘中に全快でき、HP持ち越しが意味を失っていた。設定で「医療物資」「制限なし」に切り替え可。戦闘に勝つと全員が最大HPの15%回復。</li>
+      <li><b>連戦モード</b>…各キャラ1スキルで出発。8地点を3択で進み、最後にボス。HP・状態異常・所持品は持ち越し。戦闘不能のキャラは戦闘後HP1で復帰(仮)。</li>
+      <li><b>報酬</b>…戦闘でクレジットと物資、強敵を倒すとスキル3択(覚えるのは選んだ1人だけ、1人最大3つ)。トレーダーでスキル購入・強化・治療、イベントで強化や物資。</li>
+      <li><b>アイテム</b>…戦闘中にキャラの行動として使える(0AP)。止血帯・添え木があればSupportなしでも状態異常に対処できる。</li>
+      <li><b>編成</b>…4人から3人を選ぶ。能力値はロールごとに方向性あり(Supportは速いが脆い、Tankは遅いが硬い、Reconは速く場を崩す)。</li>
+      <li><b>リコン</b>…マーキング(被ダメ+30%)、索敵(次のターンから敵の行動内容が見える)、制圧射撃(敵の行動を最後に回す)、煙幕(敵の命中率50%)。</li>
+      <li><b>敵ごとの狙い方</b>…Strayはランダム、ARGUSはHPが低い相手、Zarevは攻撃力の高い相手を狙いやすい。敵カードに表示。</li>
+      <li><b>状態異常</b>…集中射撃を受けると出血(毎ターン-5)、ボスの全体射撃でときどき骨折(速度-4)。ガード中は受けない。治療は「止血・固定」(3AP)。</li>
+      <li>前回まで:重いスキル(二重枠)、被弾ガードでAP+1、敵の集中射撃(狙いは見えるが種類は見えない)、行動順プレビュー、ガードと【先制】は速度より先に処理。</li>
+    </ul>
+  </details>
+  <details class="pane">
+    <summary>設定(単発戦闘はやり直し、連戦は次のターンから反映)</summary>
+    <div class="sets" id="sets"></div>
+  </details>
+  <details class="pane" id="simbox">
+    <summary>自動対戦で戦い方を比較</summary>
+    <p style="margin:8px 0;font-size:15px">単発戦闘の遭遇・編成・設定で、決まった戦い方をするボットを各500戦させます。</p>
+    <button class="btn main" id="simgo">比較する</button>
+    <button class="btn" id="runsimgo">今の編成で連戦のクリア率を測る</button>
+    <p id="runsim" style="margin:8px 0 0;font-size:15px"></p>
+    <div class="scroll"><table id="simt"></table></div>
+    <ul class="rules" style="font-size:14px;color:var(--dim)">
+      <li>全員攻撃:スキルもガードも使わない</li>
+      <li>軽いスキル連打:APがあれば強襲射撃・応急処置・マーキング</li>
+      <li>守り重視:狙われたらガード、Tankは援護防御、状態異常は治療</li>
+      <li>溜めて大技:5APで掃射、大技予告には防弾盾か煙幕、HPが減ったら鎮痛剤</li>
+      <li>先読み:毎ターン行動の組み合わせをすべて試し、数ターン先まで読んで最善手を選ぶ(見えない情報は使わない)。重いので60戦</li>
+    </ul>
+  </details>
+</section>
+
+<script>
+/*ENGINE*/
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let B, R = null, mode = "run", encIdx = 0, sel = new Map(), pending = null, logSeen = 0, upPick = null;
+
+const SETS = [
+  ["guardAp", "被弾ガードでAP+1", "狙われた攻撃をガードで受けるとAPが1増える", "bool"],
+  ["allSkills", "全スキルを使う(単発戦闘のみ)", "オフで各キャラ最初のスキル1つだけ(序盤の想定)", "bool"],
+  ["enemyHeavy", "敵の集中射撃", "敵の通常攻撃が約3割で2倍ダメージ+出血になる", "bool"],
+  ["status", "状態異常", "出血(毎ターン-5)と骨折(速度-4)。ガード中は受けない", "bool"],
+  ["defenseFirst", "ガードと先制スキルを先に処理", "オフにすると全行動が速度順(Tankの援護が間に合わなくなる)", "bool"],
+  ["healRule", "戦闘中のスキル回復", "", "sel", { cap: "戦闘開始時のHPまで(仮の初期値)", pool: "医療物資を消費(連戦で共有)", free: "制限なし(以前の仕様)" }],
+  ["apRegen", "毎ターンのAP回復", "", "num"],
+  ["apMax", "AP最大値", "", "num"],
+];
+try {
+  const s = JSON.parse(localStorage.getItem("versk-cfg2") || "null");
+  if (s) Object.assign(CFG, s);
+  encIdx = +localStorage.getItem("versk-enc2") || 0;
+  mode = localStorage.getItem("versk-mode") === "single" ? "single" : "run";
+} catch (e) {}
+if (!Array.isArray(CFG.party) || CFG.party.length !== 3 || !CFG.party.every(n => PARTY_ALL.some(p => p.name === n))) CFG.party = [...CFG_DEFAULT.party];
+if (!(encIdx >= 0 && encIdx < ENCOUNTERS.length)) encIdx = 0;
+function save() { try { localStorage.setItem("versk-cfg2", JSON.stringify(CFG)); localStorage.setItem("versk-enc2", encIdx); localStorage.setItem("versk-mode", mode); } catch (e) {} }
+
+// ---------- 編成 ----------
+function renderPick() {
+  $("pick").innerHTML = PARTY_ALL.map(p => `<button class="pk ${CFG.party.includes(p.name) ? "on" : ""}" data-n="${p.name}" aria-pressed="${CFG.party.includes(p.name)}">
+    <b>${p.name}</b><small>${p.role} HP${p.hp} 速${p.spd} 攻${p.atk}</small></button>`).join("");
+}
+$("pick").addEventListener("click", e => {
+  const b = e.target.closest(".pk"); if (!b) return;
+  const n = b.dataset.n, on = CFG.party.includes(n);
+  if (on) CFG.party = CFG.party.filter(x => x !== n);
+  else if (CFG.party.length >= 3) { $("pickmsg").textContent = "3人まで。先に誰かを外してください"; return; }
+  else CFG.party = PARTY_ALL.map(p => p.name).filter(x => x === n || CFG.party.includes(x));
+  $("pickmsg").textContent = CFG.party.length < 3 ? `あと${3 - CFG.party.length}人選んでください` : mode === "run" && R && R.step > 0 ? "「新しい連戦」で反映されます" : "";
+  renderPick();
+  if (CFG.party.length === 3) { save(); if (mode === "single") newBattle(); else if (!R || (R.step === 0 && R.phase === "map")) newRun(); }
+});
+
+// ---------- 設定 ----------
+function renderSets() {
+  $("sets").innerHTML = SETS.map(([k, name, note, t, o]) => t === "sel"
+    ? `<label><span>${name}<small><select data-k="${k}">${Object.entries(o).map(([v, l]) => `<option value="${v}" ${CFG[k] === v ? "selected" : ""}>${l}</option>`).join("")}</select></small></span></label>`
+    : t === "bool"
+    ? `<label><input type="checkbox" data-k="${k}" ${CFG[k] ? "checked" : ""}><span>${name}<small>${note}</small></span></label>`
+    : `<label><input type="number" min="1" max="20" data-k="${k}" value="${CFG[k]}"><span>${name}<small>初期値 ${CFG_DEFAULT[k]}</small></span></label>`).join("")
+    + `<div><button class="btn" id="reset">設定を初期値に戻す</button></div>`;
+  $("reset").onclick = () => { Object.assign(CFG, CFG_DEFAULT, { party: [...CFG_DEFAULT.party] }); save(); renderSets(); renderPick(); restart(); };
+}
+$("sets").addEventListener("change", e => {
+  const k = e.target.dataset.k; if (!k) return;
+  CFG[k] = e.target.type === "checkbox" ? e.target.checked : e.target.tagName === "SELECT" ? e.target.value : Math.max(1, Math.min(20, +e.target.value || CFG_DEFAULT[k]));
+  save(); if (mode === "single") newBattle(); else if (R) { if (R.phase === "battle") render(); else renderRun(); }
+});
+
+// ---------- モード ----------
+function setMode(m) {
+  mode = m; save();
+  for (const t of document.querySelectorAll(".tab")) t.setAttribute("aria-selected", t.dataset.m === m);
+  $("enc").hidden = m !== "single";
+  $("restart").textContent = m === "run" ? "新しい連戦" : "最初から";
+  restart();
+}
+function restart() { if (mode === "run") newRun(); else newBattle(); }
+document.querySelector(".tabs").addEventListener("click", e => { const t = e.target.closest(".tab"); if (t && t.dataset.m !== mode) setMode(t.dataset.m); });
+$("restart").onclick = restart;
+$("enc").innerHTML = ENCOUNTERS.map((e, i) => `<option value="${i}">${esc(e.name)}</option>`).join("");
+$("enc").value = encIdx;
+$("enc").onchange = () => { encIdx = +$("enc").value; save(); newBattle(); };
+
+function showBattle(on) {
+  $("board").hidden = $("lower").hidden = !on;
+  $("runview").hidden = on;
+  $("runbar").hidden = mode !== "run";
+}
+
+// ---------- 連戦 ----------
+function newRun() { R = new Run((Math.random() * 1e9) | 0, CFG.party); upPick = null; $("pickmsg").textContent = ""; renderRun(); }
+function hpBar(u) { return `<div class="bar"><i style="width:${Math.max(0, u.hp) / u.max * 100}%"></i></div>`; }
+function renderRunbar() {
+  if (mode !== "run" || !R) { $("runbar").innerHTML = ""; return; }
+  const total = R.steps + 1;
+  const dots = Array.from({ length: total }, (_, i) => `<i class="${i === total - 1 ? "b" : ""} ${i < R.step ? "d" : i === R.step ? "c" : ""}"></i>`).join("");
+  $("runbar").innerHTML = `<span><b>ステージ${R.stage}</b> ${esc(MAPS[R.map].name)}</span><span class="steps" aria-label="進行 ${Math.min(R.step + 1, total)}/${total}">${dots}</span>
+    ${R.stage <= LAST_STAGE ? `<span class="chip">通行証の断片 ${R.frags || 0}/${FRAG_NEED}</span>` : `<span class="chip aim">隠しステージ</span>`}<span class="rub num">${R.rub}cr</span>${CFG.healRule === "pool" ? `<span class="chip">医療物資 ${R.med.left}</span>` : ""}
+    <span class="inv">${R.items.length ? R.items.map(k => `<span class="chip">${esc(ITEMS[k].name)}</span>`).join("") : '<span class="chip">所持品なし</span>'}<span class="chip">${R.items.length}/${5}</span></span>
+    ${R.relics.length ? `<span class="inv">${R.relics.map(r => `<span class="chip relic" title="${esc(RELICS[r].desc)}">${esc(RELICS[r].name)}</span>`).join("")}</span>` : ""}`;
+}
+function relicList() {
+  return R.relics.length ? `<ul class="relics">${R.relics.map(r => `<li><b>${esc(RELICS[r].name)}</b> — ${esc(RELICS[r].desc)}</li>`).join("")}</ul>` : "";
+}
+function partyMini() {
+  return relicList() + `<div class="mini">${R.members.map(u => `<div class="card">
+    <div class="hd"><span class="nm">${esc(u.name)}</span><span class="meta num">HP ${u.hp}/${u.max} ・ 速 ${spdOf(u)}</span></div>${hpBar(u)}
+    <div class="chips">${u.bleed ? '<span class="chip aim">出血</span>' : ""}${u.fract ? '<span class="chip aim">骨折</span>' : ""}</div>
+    ${u.skills.map(s => { const k = skOf(u, s); return `<div class="sk"><b>${esc(k.name)}</b> ${k.cost}AP — ${esc(k.desc)}</div>`; }).join("")}
+    <div class="sk" style="color:var(--dim)">スキル ${u.skills.length}/${3}</div>
+  </div>`).join("")}</div>`;
+}
+function upgradeList(tag) {
+  const list = [];
+  for (const u of R.members) for (const s of u.skills) if (!u.up.includes(s)) {
+    const k = skillInfo(s, true);
+    list.push(`<button class="opt" data-${tag}="${u.id}|${s}"><b>${esc(u.name)}:${esc(k.name)}</b><span>${k.cost}AP — ${esc(k.desc)}</span></button>`);
+  }
+  return list.length ? `<div class="opts">${list.join("")}</div>` : '<p class="lead">強化できるスキルがない。</p>';
+}
+const findUS = v => { const [id, s] = v.split("|"); return { u: R.members.find(m => m.id === id), s }; };
+
+function renderRun() {
+  renderRunbar();
+  if (R.phase === "battle") return beginRunBattle();
+  showBattle(false);
+  const v = $("runview");
+  const jr = R.journal.length ? `<ul class="jr">${R.journal.slice(-5).map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : "";
+  if (R.phase === "map") {
+    const boss = R.nodes[0].type === "boss";
+    v.innerHTML = `<h2>${boss ? `${MAPS[R.map].bossName}の縄張り` : `ステージ${R.stage} ${esc(MAPS[R.map].name)} — 地点 ${R.step + 1} / ${R.steps}`}</h2>
+      <p class="lead">${boss ? esc(MAPS[R.map].intro) : "次の行き先を選ぶ。戦闘はクレジットと物資、強敵はスキル獲得。"}</p>
+      <div class="opts">${R.nodes.map((n, i) => n.type === "boss"
+        ? `<button class="opt boss" data-node="${i}"><b>ボス戦: ${MAPS[R.map].bossName}</b><span>${esc(MAPS[R.map].intro)}</span></button>`
+        : n.type === "trader" ? `<button class="opt" data-node="${i}"><b>トレーダー: ${n.who}</b><span>${esc(TRADERS[n.who])}</span></button>`
+        : `<button class="opt ${n.type === "elite" ? "elite" : ""}" data-node="${i}"><b>${NODE[n.type].name}</b><span>${n.type === "elite" ? "スキル獲得(3択)+レリック" : NODE[n.type].note}</span></button>`).join("")}</div>
+      ${partyMini()}${jr}`;
+  } else if (R.phase === "reward") {
+    const rw = R.reward;
+    v.innerHTML = `<h2>${rw.stageClear ? (R.stage === LAST_STAGE ? "通行証を組み立てた — 次は隠しステージ4 Exodus Port" : `ステージ${R.stage} 突破`) : "勝利"}</h2><p class="lead">+${rw.rub}cr${rw.loot.length ? "、" + rw.loot.map(esc).join("、") : ""}</p>
+      ${rw.relic ? `<p class="lead"><b>レリック「${esc(RELICS[rw.relic].name)}」を手に入れた</b> — ${esc(RELICS[rw.relic].desc)}</p>` : ""}
+      ${R.offer && R.offer.length ? `<p class="lead"><b>スキルを1つ選ぶ(覚えるのは選んだキャラだけ)</b></p>
+        <div class="opts">${R.offer.map((o, i) => { const k = skillInfo(o.s, o.up); return `<button class="opt" data-skill="${i}"><b>${esc(o.u.name)}:${o.up ? "強化 " : ""}${esc(k.name)}</b><span>${k.cost}AP — ${esc(k.desc)}</span></button>`; }).join("")}
+        <button class="opt" data-skill="-1"><b>見送る</b><span>+30cr</span></button></div>`
+        : `<div><button class="btn main" id="nextbtn">次へ</button></div>`}
+      ${partyMini()}`;
+  } else if (R.phase === "trader") {
+    const g = R.shop.goods;
+    v.innerHTML = `<h2>トレーダー: ${esc(R.shop.who)}</h2><p class="lead">${esc(TRADERS[R.shop.who])}。所持 ${R.rub}cr。</p>
+      <div class="opts">${g.map((x, i) => {
+        let t, d;
+        if (x.kind === "item") { t = ITEMS[x.item].name; d = ITEMS[x.item].desc; }
+        if (x.kind === "skill") { const k = skillInfo(x.s); t = `${x.u.name}:${k.name}`; d = `スキル習得 ${k.cost}AP — ${k.desc}`; }
+        if (x.kind === "upgrade") { t = "スキル強化"; d = "スキル1つを+にする"; }
+        if (x.kind === "heal") { t = "治療"; d = "全員HP+40%、状態異常を治す"; }
+        if (x.kind === "med") { t = "医療物資の補充"; d = "スキル回復に使う医療物資+100"; }
+        if (x.kind === "relic") { t = "レリック: " + RELICS[x.relic].name; d = RELICS[x.relic].desc; }
+        const full = x.kind === "item" && R.items.length >= 5;
+        return `<button class="opt" data-buy="${i}" ${x.sold || R.rub < x.price || full || (x.kind === "upgrade" && !R.canUpgrade()) ? "disabled" : ""}>
+          <b>${esc(t)}</b><span>${esc(d)}</span><span class="price">${x.sold ? "売り切れ" : x.price + "cr"}${full ? "(所持品がいっぱい)" : ""}</span></button>`;
+      }).join("")}</div>
+      ${upPick === "trader" ? `<p class="lead"><b>強化するスキルを選ぶ</b></p>${upgradeList("upt")}` : ""}
+      <div><button class="btn main" id="nextbtn">店を出る</button></div>${partyMini()}`;
+  } else if (R.phase === "event") {
+    const ev = R.eventView();
+    if (R.event.done != null) {
+      v.innerHTML = `<h2>${esc(ev.title)}</h2><p class="lead">${esc(R.event.done)}</p><div><button class="btn main" id="nextbtn">次へ</button></div>${partyMini()}`;
+    } else {
+      v.innerHTML = `<h2>${esc(ev.title)}</h2><p class="lead">${esc(ev.text)}</p>
+        <div class="opts">${ev.opts.map((o, i) => `<button class="opt" data-ev="${i}" ${R.event.id === "wounded" && i === 0 && !R.items.length ? "disabled" : ""} ${R.event.id === "cabin" && i === 1 && !R.canUpgrade() ? "disabled" : ""} ${R.event.id === "mayCall" && i === 0 && R.rub < 80 ? "disabled" : ""} ${R.event.id === "checkpoint" && i === 1 && R.rub < BRIBE ? "disabled" : ""}><b>${esc(o.split("(")[0])}</b><span>${esc((o.match(/\((.*)\)/) || [, ""])[1])}</span></button>`).join("")}</div>
+        ${upPick === "event" ? `<p class="lead"><b>強化するスキルを選ぶ</b></p>${upgradeList("upe")}` : ""}${partyMini()}`;
+    }
+  } else if (R.phase === "gate") {
+    v.innerHTML = `<h2>脱出地点</h2><p class="lead">通行証の断片が${FRAG_NEED}つ揃った。組み立てれば、封鎖部隊OBSIDIANが守るExodus Portに入れる。ここで脱出すれば通常クリア。</p>
+      <div class="opts"><button class="opt" data-gate="0"><b>ここで脱出する</b><span>通常クリアで終了</span></button>
+      <button class="opt boss" data-gate="1"><b>Exodus Portへ進む</b><span>隠しステージ4(4地点+ボス Commander Vorne)。勝てば真のクリア</span></button></div>${partyMini()}${jr}`;
+  } else if (R.phase === "rest") {
+    v.innerHTML = `<h2>安全地帯</h2><p class="lead">物陰で手当てをした。全員HP+35%、骨折が治った。</p><div><button class="btn main" id="nextbtn">次へ</button></div>${partyMini()}`;
+  } else if (R.phase === "over" || R.phase === "clear") {
+    const win = R.phase === "clear";
+    v.innerHTML = `<h2>${!win ? "全滅" : R.clearType === "true" ? "真のクリア" : "脱出成功"}</h2>
+      <p class="lead">${!win ? `ステージ${R.stage}で倒れた。` : R.clearType === "true" ? "Exodus Portから脱出した。" : `全3ステージを突破した(通常クリア)。${(R.frags || 0) < FRAG_NEED ? `通行証の断片 ${R.frags || 0}/${FRAG_NEED}。3つ揃えると隠しステージに進める。` : ""}`} ボス${R.stats.bosses || 0}体 / 戦闘${R.stats.battles}回(強敵${R.stats.elites}) / 習得スキル${R.stats.skillsGot} / 強化${R.stats.upgrades} / 残り${R.rub}cr</p>
+      <div><button class="btn main" id="newrun">新しい連戦</button></div>${partyMini()}${jr}`;
+  }
+}
+$("runview").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  const d = b.dataset;
+  if (d.node != null) { R.choose(+d.node); upPick = null; }
+  else if (d.skill != null) R.takeSkill(+d.skill >= 0 ? +d.skill : null);
+  else if (b.id === "nextbtn") { if (R.phase === "reward") R.takeSkill(null); else R.next(); upPick = null; }
+  else if (b.id === "newrun") return newRun();
+  else if (d.buy != null) {
+    const g = R.shop.goods[+d.buy];
+    if (g.kind === "upgrade") upPick = upPick === "trader" ? null : "trader"; else R.buy(+d.buy);
+  }
+  else if (d.upt) { const g = R.shop.goods.findIndex(x => x.kind === "upgrade"); R.buy(g, findUS(d.upt)); upPick = null; }
+  else if (d.ev != null) {
+    if (R.event.id === "cabin" && +d.ev === 1) upPick = upPick === "event" ? null : "event";
+    else R.eventChoose(+d.ev);
+  }
+  else if (d.upe) { R.eventChoose(1, findUS(d.upe)); upPick = null; }
+  else if (d.gate != null) R.gateChoose(d.gate === "1");
+  renderRun();
+  if (!$("runview").hidden) $("runview").scrollIntoView({ block: "start" });
+});
+function beginRunBattle() {
+  B = R.battle; logSeen = 0; $("result").innerHTML = "";
+  if (!B.turn) {
+    const kind = { battle: "戦闘", elite: "強敵", boss: "ボス戦" }[R.battleKind];
+    B.say(`${kind}: ${B.enemies.map(e => e.name).join("・")}`, "head");
+    if (R.event && R.event.done) B.say(R.event.done, "warn");
+    showBattle(true); nextTurn();
+  } else { showBattle(true); render(); }
+}
+
+// ---------- 単発戦闘 ----------
+function newBattle() {
+  R = null; showBattle(true); renderRunbar();
+  B = new Battle(ENCOUNTERS[encIdx], (Math.random() * 1e9) | 0, { items: ["tq", "splint", "medkit", "grenade"] });
+  logSeen = 0; $("result").innerHTML = "";
+  B.say(`${ENCOUNTERS[encIdx].name} — 戦闘開始(試用アイテム4つ)`, "head");
+  nextTurn();
+}
+
+// ---------- 戦闘画面 ----------
+function nextTurn() {
+  B.startTurn();
+  for (const e of B.bossWarning()) B.say(`[予兆] ${e.name} の手元で何かが動いた。2ターン後に大技が来る`, "warn");
+  sel = new Map(); pending = null;
+  for (const u of B.alive(B.party)) if (u.stunNow) sel.set(u, { actor: u, kind: "wait" });
+  render();
+}
+const reserved = () => [...sel.values()].reduce((s, a) => s + B.cost(a), 0);
+const itemsLeft = () => { const left = [...B.items]; for (const a of sel.values()) if (a.kind === "item") { const i = left.indexOf(a.item); if (i >= 0) left.splice(i, 1); } return left; };
+const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `${a.target.name} を射撃` : a.kind === "guard" ? "ガード"
+  : a.kind === "item" ? ITEMS[a.item].name + (a.target ? ` → ${a.target.name}` : "") : skOf(a.actor, a.skill).name + (a.target ? ` → ${a.target.name}` : "");
+
+function render() {
+  const over = B.result;
+  renderRunbar();
+  const aims = new Map();
+  for (const a of B.intents) for (const t of (a.kind === "spray" ? a.targets : ["shoot", "gp_fire"].includes(a.kind) || (a.kind === "snipe" && B.reveal) ? [a.target] : [])) aims.set(t, (aims.get(t) || []).concat(a.actor.name));
+  $("enemies").innerHTML = B.enemies.map(e => {
+    const its = B.intents.filter(a => a.actor === e), it = its[0];
+    const tgt = pending && pending.need === "enemy" && e.hp > 0;
+    const warn = its.some(a => B.intentShort(a).warn > 0);
+    return `<div class="card enemy ${e.hp <= 0 ? "dead" : ""} ${tgt ? "targetable" : ""}" data-t="${e.id}" ${tgt ? 'tabindex="0" role="button"' : ""}>
+      <div class="hd"><span class="nm">${esc(e.name)}</span><span class="meta num">速 ${e.spd}${e.bonus ? ` / 攻+${e.bonus}` : ""}</span></div>
+      ${hpBar(e)}<span class="hpn num">HP ${e.hp} / ${e.max} ・ 狙い方: ${AIMS[e.aim]}</span>
+      ${e.mark > 0 && e.hp > 0 ? `<div class="chips"><span class="chip aim">マーク 被ダメ+${e.markV}%(残り${e.mark}T)</span></div>` : ""}
+      ${e.armor > 0 ? `<div class="chips"><span class="chip">装甲 ${e.armor}/${e.armorMax}(一撃ごとに-${e.armorRed})</span></div>` : ""}
+      ${e.hp <= 0 ? `<div class="intent">${e.escaped ? "逃走" : "撃破"}</div>` : it && !over ? `<div class="intent ${warn ? "warn" : ""}">${its.map(a => esc(B.intentText(a))).join(" / ")}</div>` : ""}
+    </div>`;
+  }).join("");
+  const r = reserved(), free = B.ap - r, left = itemsLeft();
+  $("apn").textContent = `AP ${free}/${B.apMax()}`;
+  $("pips").innerHTML = Array.from({ length: B.apMax() }, (_, i) => `<span class="pip ${i < free ? "f" : i < B.ap ? "r" : ""}"></span>`).join("");
+  $("apnote").textContent = `次ターン +${B.apRegen()}` + (r ? ` / 選択中のスキルで ${r} 予約(斜線)` : "") + (CFG.guardAp ? ` / 狙われた攻撃をガードすると +${B.has("mag") ? 2 : 1}` : "") + (B.reveal ? " / 索敵中:敵の行動が見えている" : B.scoutLeft ? " / 次のターンから索敵が効く" : "")
+    + (CFG.healRule === "pool" ? ` / 医療物資 残り${B.med.left}` : CFG.healRule === "cap" ? " / スキル回復は戦闘開始時のHPまで" : "");
+  $("binv").innerHTML = R ? "" : (B.items.length ? `<span class="chip">所持品</span>${B.items.map(k => `<span class="chip">${esc(ITEMS[k].name)}</span>`).join("")}` : "")
+    + [...B.relics].map(r => `<span class="chip relic" title="${esc(RELICS[r].desc)}">${esc(RELICS[r].name)}</span>`).join("");
+  $("party").innerHTML = B.party.map(u => {
+    const a = sel.get(u), dead = u.hp <= 0;
+    const tgt = pending && !dead && (pending.need === "ally" || (pending.need === "other" && u !== pending.u));
+    const aimed = aims.get(u);
+    const btn = (kind, label, cost, skill) => {
+      const s = skill && skOf(u, skill);
+      const on = a && a.kind === kind && (a.skill || null) === (skill || null);
+      const canPay = (!s || on || free >= s.cost) && !(kind === "guard" && u.noGuard) && !(kind === "skill" && u.locked);
+      return `<button class="act ${on ? "on" : ""} ${s && s.heavy ? "heavy" : ""}" data-u="${u.id}" data-k="${kind}" ${skill ? `data-s="${skill}"` : ""} ${dead || over || !canPay ? "disabled" : ""}>
+        <b>${esc(label)}</b><span class="c num">${cost}AP</span>${s ? ` <span>${esc(s.desc)}${s.pri ? "【先制】" : ""}</span>` : ""}</button>`;
+    };
+    const kinds = [...new Set(left.concat(a && a.kind === "item" ? [a.item] : []))];
+    const itemBtns = kinds.map(k => `<button class="act ${a && a.kind === "item" && a.item === k ? "on" : ""}" data-u="${u.id}" data-k="item" data-i="${k}" ${over ? "disabled" : ""}><b>${esc(ITEMS[k].name)}</b><span class="c num">0AP</span> <span>${esc(ITEMS[k].desc)}</span></button>`).join("");
+    let ch = a ? "→ " + actText(a) : "";
+    if (pending && pending.u === u) ch = "対象を選んでください(点線のカード)";
+    return `<div class="card ${dead ? "dead" : ""} ${tgt ? "targetable" : ""}" data-t="${u.id}" ${tgt ? 'tabindex="0" role="button"' : ""}>
+      <div class="hd"><span class="nm">${esc(u.name)}</span><span class="meta">${u.role} / <span class="num">攻 ${u.atk} / 速 ${spdOf(u)}</span></span></div>
+      ${hpBar(u)}<span class="hpn num">HP ${u.hp} / ${u.max}${CFG.healRule === "cap" && B.startHp.get(u) < u.max ? ` ・ スキル回復の上限 ${B.startHp.get(u)}` : ""}</span>
+      <div class="chips">${aimed && !over ? aimed.map(n => `<span class="chip aim">${esc(n)}に狙われている</span>`).join("") : ""}${!dead && u.bleed ? '<span class="chip aim">出血 毎ターン-5</span>' : ""}${!dead && u.fract ? '<span class="chip aim">骨折 速度-4</span>' : ""}${!dead && !over && u.noGuard ? '<span class="chip aim">ガード不可(閃光)</span>' : ""}${!dead && !over && u.locked ? '<span class="chip aim">スキル封じ(通信妨害)</span>' : ""}${!dead && !over && artilleryOn(B, u) ? '<span class="chip aim">砲撃目標</span>' : ""}${dead ? '<span class="chip">戦闘不能</span>' : ""}</div>
+      ${dead ? "" : u.stunNow ? `<div class="intent warn">気絶中(このターンは動けない)</div>` : `<div class="acts">${btn("attack", "通常攻撃", 0)}${btn("guard", "ガード", 0)}${u.skills.map(s => btn("skill", skOf(u, s).name, skOf(u, s).cost, s)).join("")}${itemBtns}</div>`}
+      <div class="choice">${esc(ch)}</div>
+    </div>`;
+  }).join("");
+  renderOrder();
+  renderLog();
+}
+
+function renderOrder() {
+  const al = B.alive(B.party), done = al.every(u => sel.has(u));
+  $("go").disabled = !done || !!B.result;
+  if (B.result) { $("order").innerHTML = ""; return; }
+  const acts = [...sel.values()];
+  const sup = new Set(acts.filter(a => a.skill === "suppress").map(a => a.target));
+  const sorted = [...acts, ...B.intents].sort((x, y) => B.priority(y) - B.priority(x) || spdOf(y.actor) - spdOf(x.actor));
+  const all = [...sorted.filter(a => !sup.has(a.actor)), ...sorted.filter(a => sup.has(a.actor))];
+  const pend = al.filter(u => !sel.has(u));
+  $("order").innerHTML = all.map(a => {
+    const p = B.priority(a) ? '<span class="p">先制</span>' : "";
+    if (a.actor.side === "enemy") {
+      const what = B.intentShort(a).t.replace(/^→/, "攻撃→");
+      return `<li class="e">${esc(a.actor.name)}(速${a.actor.spd}): ${esc(what)}${sup.has(a.actor) ? '<span class="p">制圧で最後</span>' : ""}</li>`;
+    }
+    return `<li>${esc(a.actor.name)}(速${spdOf(a.actor)}): ${esc(actText(a))}${p}</li>`;
+  }).join("") + pend.map(u => `<li style="color:var(--dim)">${esc(u.name)}(速${spdOf(u)}): 未選択</li>`).join("");
+}
+function renderLog() {
+  $("log").innerHTML = B.log.map((l, i) => `<div class="${l.cls} ${i >= logSeen ? "new" : ""}">${esc(l.t)}</div>`).join("");
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+$("party").addEventListener("click", e => {
+  const b = e.target.closest(".act");
+  if (b) {
+    const u = B.party.find(x => x.id === b.dataset.u), k = b.dataset.k, s = b.dataset.s, it = b.dataset.i;
+    const cur = sel.get(u);
+    if (cur && cur.kind === k && (cur.skill || undefined) === s && (cur.item || undefined) === it) { sel.delete(u); pending = null; render(); return; }
+    sel.delete(u);
+    const need = k === "attack" ? "enemy" : k === "skill" ? SKILLS[s].tgt : k === "item" ? ITEMS[it].tgt : "none";
+    const base = { actor: u, kind: k, skill: s, item: it };
+    if (need === "none") { sel.set(u, base); pending = null; }
+    else if (need === "down") { const d = B.party.find(x => x.hp <= 0); if (d) sel.set(u, { ...base, target: d }); pending = null; } // 検証用: 倒れている最初の味方
+    else {
+      const pool = need === "enemy" ? B.alive(B.enemies) : need === "ally" ? B.alive(B.party) : B.alive(B.party).filter(x => x !== u);
+      if (pool.length === 1) { sel.set(u, { ...base, target: pool[0] }); pending = null; }
+      else pending = { u, base, need };
+    }
+    render(); return;
+  }
+  pickTarget(e);
+});
+$("enemies").addEventListener("click", pickTarget);
+for (const id of ["enemies", "party"]) $(id).addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.classList.contains("targetable")) { e.preventDefault(); pickTarget(e); } });
+function pickTarget(e) {
+  const c = e.target.closest(".card.targetable"); if (!c || !pending) return;
+  const t = [...B.party, ...B.enemies].find(x => x.id === c.dataset.t);
+  sel.set(pending.u, { ...pending.base, target: t });
+  pending = null; render();
+}
+$("clear").onclick = () => { sel = new Map(); pending = null; render(); };
+$("go").onclick = () => {
+  logSeen = B.log.length;
+  B.resolve([...sel.values()]);
+  const r = B.result;
+  if (r) {
+    const s = B.stats;
+    const runMode = mode === "run" && R;
+    $("result").innerHTML = `<div class="result"><strong>${r === "win" ? "勝利" : "全滅"}</strong>
+      ${B.turn}ターン / 残りHP合計 ${B.party.reduce((t, u) => t + u.hp, 0)} / スキル${s.skills}回(重い${s.heavy}) / ガード${s.guards}回(AP獲得${s.guardAp}) / アイテム${s.items} / 空振り${s.fizzles}
+      <div style="margin-top:10px"><button class="btn main" id="again">${runMode ? (r === "win" ? "報酬へ" : "結果を見る") : "もう一度"}</button></div></div>`;
+    $("again").onclick = () => { if (runMode) { R.endBattle(); renderRun(); window.scrollTo(0, 0); } else newBattle(); };
+    sel = new Map(); render();
+  } else { nextTurn(); }
+};
+
+// ---------- 自動対戦 ----------
+$("simgo").onclick = () => {
+  $("simgo").disabled = true; $("simt").innerHTML = "<tr><td>計算中…</td></tr>";
+  setTimeout(() => {
+    const rows = Object.keys(Bots).map(n => [n, simulate(n, ENCOUNTERS[encIdx], n === "先読み" ? 60 : 500)]);
+    $("simt").innerHTML = `<tr><th>戦い方(${esc(ENCOUNTERS[encIdx].name)})</th><th>勝率</th><th>平均ターン</th><th>勝利時の残HP</th><th>溢れたAP</th><th>ガードで得たAP</th><th>出血ダメージ</th></tr>` +
+      rows.map(([n, r]) => `<tr><td>${esc(n)}</td><td class="num">${(r.win * 100).toFixed(1)}%</td><td class="num">${r.win ? r.turns.toFixed(1) : "—"}</td><td class="num">${r.win ? r.hp.toFixed(0) : "—"}</td><td class="num">${r.wasted.toFixed(1)}</td><td class="num">${r.guardAp.toFixed(1)}</td><td class="num">${r.bleed.toFixed(0)}</td></tr>`).join("");
+    $("simgo").disabled = false;
+  }, 30);
+};
+$("runsimgo").onclick = () => {
+  $("runsimgo").disabled = true; $("runsim").textContent = "計算中…";
+  setTimeout(() => {
+    const r = simulateRun(300, CFG.party);
+    $("runsim").textContent = `${CFG.party.join("・")}:簡易ボット ${(r.clear * 100).toFixed(0)}%(300回)/ 先読みボット 計算中…`;
+    // 先読みは重いので1回ずつ進める
+    let i = 0, clear = 0; const N = 30;
+    const tick = () => {
+      const x = simulateRun(1, CFG.party, "先読み", i + 1000); clear += x.clear; i++;
+      $("runsim").textContent = `${CFG.party.join("・")}:クリア率 簡易ボット ${(r.clear * 100).toFixed(0)}%(300回) / 先読みボット ${(clear / i * 100).toFixed(0)}%(${i}/${N}回)`;
+      if (i < N) setTimeout(tick, 0); else $("runsimgo").disabled = false;
+    };
+    setTimeout(tick, 0);
+  }, 30);
+};
+
+renderSets();
+renderPick();
+setMode(mode);
+}
+</script>
+</body>
+</html>
