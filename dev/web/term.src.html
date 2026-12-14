@@ -236,7 +236,7 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.6</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.7</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `${R.diff && R.diff !== "silver" ? `<span class="red">${dn.name}</span>` : ""}<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
@@ -385,7 +385,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.6", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.7", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
@@ -415,7 +415,7 @@ function showStatus() {
     if (u.trait) print(`  特性「${TRAITS[u.trait].name}」: ${TRAITS[u.trait].desc}`, "cy");
     for (const s of u.skills) { const k = skOf(u, s); print(`  ${k.name} ${k.cost}AP: ${k.desc}`, "dim"); }
   }
-  for (const r of R.relics) print(`◇${RELICS[r].name}: ${RELICS[r].desc}`, "heal");
+  for (const r of R.relics) print(`◇${relicLabel(r)}: ${RELICS[r].desc}`, "heal");
 }
 function map() {
   ageLog();
@@ -431,13 +431,24 @@ function map() {
     }),
   ]);
 }
+// レリック名にレア度を添える(よく出るものは付けない)
+const relicLabel = r => `${RELICS[r].name}${RELICS[r].tier && RELICS[r].tier !== "c" ? `【${TIER_NAME[RELICS[r].tier]}】` : ""}`;
 function reward() {
   const rw = R.reward;
   if (rw.stageClear) print(R.stage === LAST_STAGE ? "*** 通行証を手に、隠しステージ4 Exodus Portへ ***" : `*** ステージ${R.stage} 突破 *** 次はステージ${R.stage + 1}`, "sys");
   print(`勝利。+${rw.rub}cr${rw.loot.length ? " / " + rw.loot.join("、") : ""}`, "sys");
-  if (rw.relic) print(`◇レリック「${RELICS[rw.relic].name}」: ${RELICS[rw.relic].desc}`, "heal");
+  if (rw.relic) print(`◇レリック「${relicLabel(rw.relic)}」: ${RELICS[rw.relic].desc}`, "heal");
+  if (R.relicOffer && R.relicOffer.length) relicPick(); else rewardSkill();
+}
+// ボス撃破の報酬: レリックを3つから1つ選ぶ(強い代わりに欠点があるものが多い)
+function relicPick() {
+  print("ボス撃破の報酬。レリックを1つ選べ。");
+  menu("> レリックを選ぶ", [statusOp(), { label: "受け取らない", sub: "どれも取らずに進む", go: () => { R.chooseRelic(null); rewardSkill(); } },
+    ...R.relicOffer.map((r, i) => ({ label: `◇${relicLabel(r)}`, sub: RELICS[r].desc, go: () => { R.chooseRelic(i); print(`◇レリック「${relicLabel(r)}」を手に入れた: ${RELICS[r].desc}`, "heal"); persist(); hud(); rewardSkill(); } }))]);
+}
+function rewardSkill() {
   if (R.offer && R.offer.length) {
-    print("スキルを1つ選べ(覚えるのは選んだ1人だけ)。");
+    print(`スキルを1つ選べ(覚えるのは選んだ1人だけ)。`);
     menu("> スキル獲得", [statusOp(), { label: "見送る", sub: "+30cr", go: () => { R.takeSkill(null); route(); } },
       ...R.offer.map((o, i) => { const k = skillInfo(o.s, o.up); return { label: `${o.u.name}: ${o.up ? "強化 " : ""}${k.name}`, sub: `${k.cost}AP ${k.desc}`, go: () => { print(`> ${o.u.name} が ${k.name} を${o.up ? "強化" : "習得"}`, "sys"); R.takeSkill(i); route(); } }; })]);
   } else menu("> 戦利品", [statusOp(), { label: "次へ ▶", cls: "main", go: () => { R.takeSkill(null); route(); } }]);
@@ -464,7 +475,7 @@ function trader(keep) {
     if (x.kind === "upgrade") { t = "スキル強化"; d = "スキル1つを+にする"; }
     if (x.kind === "heal") { t = "治療"; d = "全員HP+40%、状態異常を治す"; }
     if (x.kind === "med") { t = "医療物資"; d = "+100"; }
-    if (x.kind === "relic") { t = "◇" + RELICS[x.relic].name; d = RELICS[x.relic].desc; }
+    if (x.kind === "relic") { t = "◇" + relicLabel(x.relic); d = RELICS[x.relic].desc; }
     const full = x.kind === "item" && R.items.length >= 5;
     return { label: `${t}  ${x.sold ? "済" : x.price + "cr"}`, sub: d + (full ? "(物資がいっぱい)" : ""),
       dis: x.sold || R.rub < x.price || full || (x.kind === "upgrade" && !R.canUpgrade()),

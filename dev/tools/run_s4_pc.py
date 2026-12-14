@@ -29,6 +29,7 @@ with sync_playwright() as p:
             if key not in seen and shots<8: pg.screenshot(path=f"/tmp/pc4_{shots}.png", full_page=True); shots+=1
             seen.add(key)
             if pg.locator("[data-gate]").count(): pg.locator("[data-gate='1']").click(); continue
+            if pg.locator("[data-relic]").count(): pg.locator("[data-relic]").first.click(); continue
             if pg.locator("[data-skill]").count(): pg.locator("[data-skill]").first.click(); continue
             if pg.locator("[data-upt]").count(): pg.locator("[data-upt]").first.click(); continue
             if pg.locator("[data-upe]").count(): pg.locator("[data-upe]").first.click(); continue

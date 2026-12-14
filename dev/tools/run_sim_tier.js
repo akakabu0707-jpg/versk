@@ -18,6 +18,7 @@ for (let i = 0; i < N; i++) {
       r.endBattle();
     } else if (r.phase === "gate") { gate++; r.gateChoose(true); }
     else if (r.phase === "rest") r.next();
+    else if (r.phase === "reward" && r.relicOffer) { const P = ["rig","armor","blackbox","contract","serum","hooch","handload","hmgMount","combatDrug"]; let bi = 0, bs = 99; r.relicOffer.forEach((x, i) => { const k = P.indexOf(x); const sc = k < 0 ? 5 : k; if (sc < bs) { bs = sc; bi = i; } }); r.chooseRelic(bi); }
     else if (r.phase === "reward") { const T = ["burst","double","launcher","stimAtk","ammo","shield","bash","flash","smoke","pinDown","focus","vestAll","formation","shieldBash","stim","scatter","headshot","taunt","aid","counter"];
       let bi = 0, bs = 99; (r.offer || []).forEach((o, i) => { const k = o.up ? 50 : T.indexOf(o.s); const sc = k < 0 ? 40 : k; if (sc < bs) { bs = sc; bi = i; } });
       r.takeSkill(r.offer && r.offer.length ? bi : null); }

@@ -366,7 +366,10 @@ function renderRun() {
     const rw = R.reward;
     v.innerHTML = `<h2>${rw.stageClear ? (R.stage === LAST_STAGE ? "通行証を組み立てた — 次は隠しステージ4 Exodus Port" : `ステージ${R.stage} 突破`) : "勝利"}</h2><p class="lead">+${rw.rub}cr${rw.loot.length ? "、" + rw.loot.map(esc).join("、") : ""}</p>
       ${rw.relic ? `<p class="lead"><b>レリック「${esc(RELICS[rw.relic].name)}」を手に入れた</b> — ${esc(RELICS[rw.relic].desc)}</p>` : ""}
-      ${R.offer && R.offer.length ? `<p class="lead"><b>スキルを1つ選ぶ(覚えるのは選んだキャラだけ)</b></p>
+      ${R.relicOffer && R.relicOffer.length ? `<p class="lead"><b>ボス撃破の報酬: レリックを1つ選ぶ</b></p>
+        <div class="opts">${R.relicOffer.map((r, i) => `<button class="opt" data-relic="${i}"><b>${esc(RELICS[r].name)}(${TIER_NAME[RELICS[r].tier]})</b><span>${esc(RELICS[r].desc)}</span></button>`).join("")}
+        <button class="opt" data-relic="-1"><b>受け取らない</b><span>どれも取らずに進む</span></button></div>` :
+      R.offer && R.offer.length ? `<p class="lead"><b>スキルを1つ選ぶ(覚えるのは選んだキャラだけ)</b></p>
         <div class="opts">${R.offer.map((o, i) => { const k = skillInfo(o.s, o.up); return `<button class="opt" data-skill="${i}"><b>${esc(o.u.name)}:${o.up ? "強化 " : ""}${esc(k.name)}</b><span>${k.cost}AP — ${esc(k.desc)}</span></button>`; }).join("")}
         <button class="opt" data-skill="-1"><b>見送る</b><span>+30cr</span></button></div>`
         : `<div><button class="btn main" id="nextbtn">次へ</button></div>`}
@@ -428,6 +431,7 @@ $("runview").addEventListener("click", e => {
   }
   else if (d.upe) { R.eventChoose(1, findUS(d.upe)); upPick = null; }
   else if (d.gate != null) R.gateChoose(d.gate === "1");
+  else if (d.relic != null) R.chooseRelic(+d.relic < 0 ? null : +d.relic);
   renderRun();
   if (!$("runview").hidden) $("runview").scrollIntoView({ block: "start" });
 });

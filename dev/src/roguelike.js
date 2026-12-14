@@ -72,12 +72,26 @@ class Run {
     this.lockedRelics = opts.lockedRelics || []; this.bossesKilled = []; this.diff = opts.diff || "silver"; this.obsKills = 0;
     this.stats = { battles: 0, elites: 0, skillsGot: 0, upgrades: 0 };
   }
-  has(r) { return this.relics.includes(r); }
-  relicPool() { return Object.keys(RELICS).filter(r => !this.relics.includes(r) && !(this.lockedRelics || []).includes(r)); }
+  has(r) { return (this.relics || []).includes(r); }
+  relicPool(tiers) { return Object.keys(RELICS).filter(r => !this.relics.includes(r) && !(this.lockedRelics || []).includes(r) && (!tiers || tiers.includes(RELICS[r].tier))); }
+  // レア度を引いてから、その格のレリックを1つ(格が空なら別の格へ)。w: {c,u,r} の重み
+  rollRelic(w = { c: 55, u: 33, r: 12 }) {
+    const x = this.rand() * (w.c + w.u + w.r), t = x < w.c ? "c" : x < w.c + w.u ? "u" : "r";
+    for (const tt of [t, "u", "c", "r"]) { const p = this.relicPool([tt]); if (p.length) return this.pick(p); }
+    return null;
+  }
+  // ボス報酬の3択(ボスの格が足りなければ「まれ」で埋める)
+  bossRelicOffer() {
+    const p = this.relicPool(["b"]).map(r => [this.rand(), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 3);
+    if (p.length < 3) for (const r of this.relicPool(["r"])) if (p.length < 3 && !p.includes(r)) p.push(r);
+    return p;
+  }
+  chooseRelic(i) { if (!this.relicOffer) return; const r = i == null ? null : this.relicOffer[i]; if (r) { this.gainRelic(r); if (this.reward) this.reward.relic = r; } this.relicOffer = null; }
   gainRelic(r) {
     if (!r || this.has(r)) return;
     this.relics.push(r); this.note(`レリック「${RELICS[r].name}」を入手`);
     if (r === "armor") for (const u of this.members) { u.max += 25; u.hp += 25; u.spd -= 2; }
+    if (r === "kevlar") for (const u of this.members) { u.max += 15; u.hp += 15; }
   }
   pick(arr) { return arr[Math.floor(this.rand() * arr.length)]; }
   note(t) { this.journal.push(t); }
@@ -91,7 +105,8 @@ class Run {
     if (this.step >= this.steps) return [{ type: "boss" }];
     const w = this.step < 2 ? { battle: 5, event: 3, trader: 1 } : { battle: 4, elite: 2, event: 3, trader: 2, rest: 2 };
     const out = [];
-    while (out.length < 3) {
+    const NN = this.has("compass") ? 4 : 3;
+    while (out.length < NN) {
       let r = this.rand() * Object.values(w).reduce((a, b) => a + b), t;
       for (const k in w) { r -= w[k]; if (r <= 0) { t = k; break; } }
       t = t || "battle";
@@ -111,7 +126,7 @@ class Run {
     if (n.type === "boss") return this.startBattle(MAPS[this.map].boss, "boss");
     if (n.type === "trader") return this.openTrader(n.who);
     if (n.type === "event") return this.openEvent();
-    if (n.type === "rest") { for (const u of this.members) { u.hp = Math.min(u.max, Math.max(1, u.hp) + Math.ceil(u.max * CFG.restHeal)); u.fract = false; } this.note("安全地帯で休んだ"); this.restDone = true; this.phase = "rest"; }
+    if (n.type === "rest") { for (const u of this.members) { u.hp = Math.min(u.max, Math.max(1, u.hp) + Math.ceil(u.max * (CFG.restHeal + (this.has("ration") ? 0.15 : 0)))); u.fract = false; } this.note("安全地帯で休んだ"); this.restDone = true; this.phase = "rest"; }
   }
   startBattle(ids, kind) {
     const names = { battle: "戦闘", elite: "強敵", boss: "ボス" };
@@ -125,8 +140,8 @@ class Run {
     const b = this.battle, kind = this.battleKind;
     if (this.has("rig")) this.apCarry = Math.floor(b.ap / 2);
     if (b.result === "lose") { this.phase = "over"; this.note(`ステージ${this.stage}の${this.step >= this.steps ? "ボス戦" : (this.step + 1) + "地点目"}で全滅`); return; }
-    for (const u of this.members) if (u.hp <= 0) { u.hp = 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
-    const ah = (this.has("radio") ? 0.3 : CFG.afterHeal) * (diffMods(this.diff).heal || 1);
+    for (const u of this.members) if (u.hp <= 0) { u.hp = this.has("fieldManual") ? Math.ceil(u.max * 0.25) : 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
+    const ah = this.has("combatDrug") ? 0 : ((this.has("radio") ? 0.3 : CFG.afterHeal) + (this.has("canteen") ? 0.05 : 0)) * (diffMods(this.diff).heal || 1);
     for (const u of this.members) u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * ah));
     if (kind === "boss") {
       this.stats.bosses = (this.stats.bosses || 0) + 1;
@@ -139,8 +154,8 @@ class Run {
       // ステージクリア報酬: クレジット・レリック・スキル(上限なら強化)・回復
       const rub = 150; this.rub += rub;
       const sh = this.stageHealText();
-      const r = this.pick(this.relicPool()); if (r) this.gainRelic(r);
-      this.reward = { rub, loot: [sh], relic: r, stageClear: true };
+      this.relicOffer = this.bossRelicOffer();
+      this.reward = { rub, loot: [sh], relic: null, stageClear: true };
       this.offer = this.skillOffer(); this.stageAdvance = true;
       this.phase = "reward"; return;
     }
@@ -151,6 +166,8 @@ class Run {
     else if (kind === "elite") fragGot = this.gainFrag("強敵から回収");
     let rub = (kind === "elite" ? 100 + Math.floor(this.rand() * 30) : 45 + Math.floor(this.rand() * 30));
     if (this.has("lootbag")) rub = Math.round(rub * 1.3);
+    if (this.has("coins")) rub += 15;
+    if (this.has("contract")) rub *= 2;
     const loot = [];
     if (b.stats.escaped) { rub = Math.max(0, rub - FLEE_PENALTY * b.stats.escaped); loot.push(`${b.stats.escaped}体に逃げられた(-${FLEE_PENALTY * b.stats.escaped}cr)`); }
     if (this.quest) { // Galtの依頼: 次の戦闘で誰も倒れずに勝つ
@@ -162,7 +179,7 @@ class Run {
     if (this.rand() < (kind === "elite" ? 1 : 0.5)) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < ITEM_MAX) { this.items.push(it); loot.push(ITEMS[it].name); } }
     if (fragGot) loot.push(`通行証の断片 ${this.frags}/${FRAG_NEED}`);
     this.reward = { rub, loot };
-    if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.pick(this.relicPool()); if (r) { this.gainRelic(r); this.reward.relic = r; } }
+    if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.rollRelic(); if (r) { this.gainRelic(r); this.reward.relic = r; } }
     else this.offer = null;
     this.phase = "reward";
   }
@@ -189,10 +206,12 @@ class Run {
     return out;
   }
   takeSkill(i) {
+    if (this.relicOffer) this.relicOffer = null; // レリックの3択を飛ばした場合
     if (i != null && this.offer && this.offer[i]) {
       const { u, s, up } = this.offer[i];
       if (up) { u.up.push(s); this.stats.upgrades++; this.note(`${u.name} の ${SKILLS[s].name} を強化`); }
-      else { u.skills.push(s); this.stats.skillsGot++; this.note(`${u.name} が ${SKILLS[s].name} を習得`); }
+      else { u.skills.push(s); this.stats.skillsGot++; this.note(`${u.name} が ${SKILLS[s].name} を習得`);
+        if (this.has("blackbox")) { const c = []; for (const m of this.members) for (const k of m.skills) if (!m.up.includes(k)) c.push([m, k]); const x = c.length ? this.pick(c) : null; if (x) { x[0].up.push(x[1]); this.note(`ブラックボックス: ${x[0].name} の ${SKILLS[x[1]].name} を強化`); } } }
     }
     else if (this.offer) { this.rub += 30; this.note("スキルを見送り、+30cr"); }
     this.offer = null; this.next();
@@ -204,8 +223,8 @@ class Run {
     this.note("通行証を組み立て、Exodus Portへ向かう");
     const rub = 150; this.rub += rub;
     const sh = this.stageHealText();
-    const r = this.pick(this.relicPool()); if (r) this.gainRelic(r);
-    this.reward = { rub, loot: [sh], relic: r, stageClear: true };
+    this.relicOffer = this.bossRelicOffer();
+    this.reward = { rub, loot: [sh], relic: null, stageClear: true };
     this.offer = this.skillOffer(); this.stageAdvance = true; this.phase = "reward";
   }
   next() {
@@ -229,11 +248,12 @@ class Run {
       if (CFG.healRule === "pool") goods.push({ kind: "med", price: 50 });
     }
     if (who === "Haze") {
-      const pool = this.relicPool().map(r => [this.rand(), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-      for (const r of pool.slice(0, 2)) goods.push({ kind: "relic", relic: r, price: 150 + Math.floor(this.rand() * 4) * 10 });
+      const PR = { c: 120, u: 165, r: 230 }, picked = [];
+      for (let k = 0; k < 4 && picked.length < 2; k++) { const r = this.rollRelic({ c: 45, u: 38, r: 17 }); if (r && !picked.includes(r)) picked.push(r); }
+      for (const r of picked) goods.push({ kind: "relic", relic: r, price: PR[RELICS[r].tier] + Math.floor(this.rand() * 3) * 10 });
       goods.push({ kind: "upgrade", price: 80 });
     }
-    const pm = (this.has("wallet") ? 0.75 : 1) * (diffMods(this.diff).price || 1);
+    const pm = (this.has("wallet") ? 0.75 : 1) * (this.has("contract") ? 1.5 : 1) * (diffMods(this.diff).price || 1);
     if (pm !== 1) for (const g of goods) g.price = Math.round(g.price * pm);
     this.shop = { who, goods }; this.phase = "trader";
   }
@@ -310,7 +330,7 @@ class Run {
       else { for (const u of al) u.hp = Math.max(1, u.hp - 12); res = "罠だった。全員HP-12。"; }
     }
     if (id === "vehicle" && i === 0) {
-      const r = this.pick(this.relicPool());
+      const r = this.rollRelic({ c: 70, u: 30, r: 0 });
       if (this.rand() < 0.6 && r) { this.gainRelic(r); res = `荷台からレリック「${RELICS[r].name}」を見つけた。`; }
       else { this.event.done = "待ち伏せだ!"; this.startBattle(["strayS", "strayW"], "battle"); return true; }
     }
@@ -430,7 +450,7 @@ function saveRun(r) {
     offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, up: !!o.up })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0,
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null,
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -443,7 +463,7 @@ function loadRun(str) {
   Object.assign(r, { stage: d.stage, map: d.map, stageAdvance: d.stageAdvance, seed: d.seed, rrs: d.rrs, items: d.items, rub: d.rub, step: d.step, journal: d.journal, phase: d.phase, nodes: d.nodes,
     relics: d.relics, quest: d.quest, med: d.med, apCarry: d.apCarry, stats: d.stats, battleKind: d.battleKind, reward: d.reward, restDone: d.restDone, event: d.event,
     frags: d.frags || 0, fragStage: !!d.fragStage, pendingFrag: !!d.pendingFrag, clearType: d.clearType || null,
-    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0 });
+    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null });
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   const byId = id => r.members.find(u => u.id === id) || null;
   r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s, up: o.up })) : null;
@@ -472,6 +492,7 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
         r.endBattle();
       } else if (r.phase === "gate") { gates++; r.gateChoose(opt.gate !== false); if (r.stageAdvance) reach4++; }
       else if (r.phase === "rest") r.next();
+      else if (r.phase === "reward" && r.relicOffer) r.chooseRelic(0);
       else if (r.phase === "reward") r.takeSkill(r.offer && r.offer.length ? 0 : null);
       else if (r.phase === "trader") {
         const hpr = r.members.reduce((s, u) => s + u.hp, 0) / r.members.reduce((s, u) => s + u.max, 0);

@@ -19,8 +19,8 @@ Object.assign(CFG, {
 const STATUSES = {
   bleed: { name: "出血", got: "出血した", badness: 15,
     tick(b, u) {
-      u.hp = Math.max(0, u.hp - 5); b.stats.bleedDmg += 5;
-      b.say(`${u.name} は出血で 5 ダメージ`, "hurt"); b.fx({ k: "hit", id: u.id, d: 5, hp: u.hp });
+      const bd = b.has("patch") ? 2 : 5; u.hp = Math.max(0, u.hp - bd); b.stats.bleedDmg += bd;
+      b.say(`${u.name} は出血で ${bd} ダメージ`, "hurt"); b.fx({ k: "hit", id: u.id, d: bd, hp: u.hp });
       if (u.hp <= 0) { b.say(`${u.name} は倒れた`, "down"); b.stats.anyDown = true; }
     } },
   fract: { name: "骨折", got: "骨折した(速度-4)", spd: -4, badness: 10 },
@@ -190,8 +190,9 @@ const ROLE_POOL = {
 function TURN_END(b) {
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(持続治療)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
-    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, e.lacerV, false, false, false, { noArmor: true }); if (e.hp <= 0) continue; }
-    if (e.poison > 0) { e.poison--; b.hit({ name: "毒", side: "ally", id: "poison" }, e, e.poisonV, false, false, false, { noArmor: true }); }
+    const dm = b.has("anticoag") ? 1.5 : 1;
+    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, Math.round(e.lacerV * dm), false, false, false, { noArmor: true }); if (e.hp <= 0) continue; }
+    if (e.poison > 0) { e.poison--; b.hit({ name: "毒", side: "ally", id: "poison" }, e, Math.round(e.poisonV * dm), false, false, false, { noArmor: true }); }
     if (e.shellIn > 0 && e.hp > 0) { e.shellIn--; if (e.shellIn === 0) { b.say(`${e.shellBy} の要請した砲弾が着弾!`, "skill"); b.fx({ k: "shake" }); b.hit({ name: "砲撃", side: "ally", id: "shell" }, e, e.shellV, false, false, false, { noArmor: true }); } }
   }
 }
@@ -243,7 +244,75 @@ const RELICS = {
   lootbag:  { name: "戦利品袋", desc: "戦闘で得るクレジット+30%" },
   manual:   { name: "野戦教本", desc: "スキルを覚えるときの候補が4つになる" },
   surgeon:  { name: "外科キット", desc: "ステージ突破時、全員のHPが全回復する(上位難易度の報酬)" },
+  // ---- v1.7 で追加(大半は最初から出る) ----
+  // よく出る
+  medkitR:   { name: "携帯救急箱", desc: "戦闘開始時、HPが最も低い味方のHP+10",
+    on: { afterPlan: b => { if (b.turn !== 1) return; const t = b.alive(b.party).sort((x, y) => x.hp / x.max - y.hp / y.max)[0]; if (t && t.hp < t.max) { const h = b.heal(t, 10, true); if (h) { b.say(`携帯救急箱: ${t.name} のHP+${h}`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); } } } } },
+  tracer:    { name: "曳光弾", desc: "マーク中の敵への与ダメージ+10%", mod: { dmgOut: (v, b, c) => c.victim.mark > 0 ? v * 1.1 : v } },
+  barbed:    { name: "有刺鉄線", desc: "ガード中に単体攻撃を受けると、攻撃してきた敵に8ダメージ",
+    on: { guardedHit: (b, c) => { b.say("有刺鉄線!", "skill"); b.hit({ name: "有刺鉄線", side: "ally", id: "barbed" }, c.src, 8, false); } } },
+  canteen:   { name: "水筒", desc: "戦闘勝利後の回復+5%" },
+  coins:     { name: "小銭入れ", desc: "戦闘で得るクレジット+15" },
+  bandRoll:  { name: "包帯ロール", desc: "スキルによる回復量+5", mod: { healAmt: (v, b, c) => c.fromItem ? v : v + 5 } },
+  helmet:    { name: "防弾ヘルメット", desc: "1ターン目、味方全員の被ダメージ-30%",
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const u of b.alive(b.party)) u.cut = Math.max(u.cut || 0, 0.3); } } },
+  ration:    { name: "携帯食", desc: "安全地帯での回復+15%" },
+  compass:   { name: "コンパス", desc: "行き先の候補が1つ増える(4つ)" },
+  binocular: { name: "双眼鏡", desc: "敵の狙撃手の照準を、半分のダメージで外せる", mod: { breakAt: v => Math.ceil(v / 2) } },
+  patch:     { name: "止血パッチ", desc: "出血のダメージを5→2に減らす" },
+  sknife:    { name: "サバイバルナイフ", desc: "通常攻撃で敵を倒すと、その味方のHP+8",
+    on: { enemyDown: (b, c) => { if (c && c.basic && c.src && c.src.side === "ally" && c.src.hp > 0 && c.src.max) { const h = b.heal(c.src, 8, true); if (h) { b.say(`サバイバルナイフ: ${c.src.name} のHP+${h}`, "heal"); b.fx({ k: "heal", id: c.src.id, hp: c.src.hp }); } } } } },
+  relay:     { name: "無線中継器", desc: "各ターン最初のガードでAP+1",
+    on: { afterGuard: (b, u) => { if (b.relayT === b.turn) return; b.relayT = b.turn; if (b.ap < b.apMax()) { b.ap++; b.say("無線中継器: AP+1", "skill"); } } } },
+  luckcoin:  { name: "幸運のコイン", desc: "敵の攻撃が5%の確率で外れる", mod: { enemyMiss: v => v + 0.05 } },
+  // ときどき出る
+  anticoag:  { name: "抗凝固剤", desc: "敵の出血・毒の継続ダメージ+50%" },
+  hunter:    { name: "狩人の記録", desc: "マーク中の敵を倒すと、次のターンのAP+2",
+    on: { enemyDown: (b, c) => { if (c && c.victim && c.victim.mark > 0) { b.apNext = (b.apNext || 0) + 2; b.say("狩人の記録: 次のターンのAP+2", "skill"); } } } },
+  ram:       { name: "破城槌", desc: "タンクの与ダメージ+30%", mod: { dmgOut: (v, b, c) => c.src.cls === "tank" ? v * 1.3 : v } },
+  scope2:    { name: "狙撃スコープ", desc: "アタッカーの単体スキルの与ダメージ+20%", mod: { dmgOut: (v, b, c) => c.src.cls === "assault" && c.single && !c.basic ? v * 1.2 : v } },
+  medbag:    { name: "救急バッグ", desc: "サポーターが生きている間、回復量+25%", mod: { healAmt: (v, b, c) => !c.fromItem && b.alive(b.party).some(u => u.cls === "support") ? v * 1.25 : v } },
+  spotDrone: { name: "偵察ドローン", desc: "リコンがスキルを使うと、次のターンのAP+1",
+    on: { afterSkill: (b, c) => { if (c.u.cls === "recon") { b.apNext = (b.apNext || 0) + 1; } } } },
+  riposte:   { name: "逆襲の構え", desc: "ガードした味方は、次のターン与ダメージ1.3倍", on: { afterGuard: (b, u) => { u.buffNext = Math.max(u.buffNext || 0, 1.3); } } },
+  thrift:    { name: "節約の報酬", desc: "ターン終了時にAPが4以上残っていれば、味方全員のHP+4",
+    on: { turnEnd: b => { if (b.ap < 4) return; for (const u of b.alive(b.party)) { const h = b.heal(u, 4, true); if (h) b.fx({ k: "heal", id: u.id, hp: u.hp }); } b.say("節約の報酬: 全員のHP+4", "heal"); } } },
+  executioner:{ name: "処刑人の弾", desc: "HP30%以下の敵への与ダメージ+30%", mod: { dmgOut: (v, b, c) => c.victim.hp <= c.victim.max * 0.3 ? v * 1.3 : v } },
+  demo:      { name: "爆薬", desc: "全体攻撃の与ダメージ+20%", mod: { dmgOut: (v, b, c) => !c.single && c.src.side === "ally" && c.src.max ? v * 1.2 : v } },
+  fieldManual:{ name: "応急処置の手引き", desc: "戦闘中に倒れた味方が、戦闘後にHP1ではなく最大HPの25%で復帰する" },
+  bug:       { name: "盗聴器", desc: "戦闘開始時、1ターンの間だけ敵の行動がすべて見える",
+    on: { afterPlan: b => { if (b.turn === 1) b.reveal = true; } } },
+  // まれに出る
+  deadshot:  { name: "精密照準", desc: "味方の通常攻撃が装甲を無視する", mod: { basicNoArmor: () => true } },
+  autoload:  { name: "自動給弾装置", desc: "スキルを使うたび、25%の確率で使ったAPの半分が戻る",
+    on: { afterSkill: (b, c) => { if (c.s.cost >= 2 && b.rand() < 0.25) { const g = Math.min(Math.floor(c.s.cost / 2), b.apMax() - b.ap); if (g > 0) { b.ap += g; b.say(`自動給弾装置: AP+${g}`, "skill"); } } } } },
+  linkRadio: { name: "連携無線", desc: "同じターンに同じ敵を2回目以降に攻撃すると、与ダメージ+25%",
+    mod: { dmgOut: (v, b, c) => { const hit = c.victim.hitT === b.turn; c.victim.hitT = b.turn; return hit ? v * 1.25 : v; } } },
+  phoenix:   { name: "不屈の部隊章", desc: "1戦闘に1回、味方が倒れたときHP30%で立ち上がる",
+    on: { allyDown: (b, u) => { if (b.stats.phoenix) return; b.stats.phoenix = 1; u.hp = Math.max(1, Math.round(u.max * 0.3)); b.say(`不屈の部隊章: ${u.name} が立ち上がった(HP${u.hp})`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } } },
+  kevlar:    { name: "ケブラー繊維", desc: "全員の最大HP+15" },
+  warmap:    { name: "司令部の地図", desc: "ボス戦の開始時、ボスのHP-15%",
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const e of b.alive(b.enemies)) if (e.boss) { e.hp = Math.round(e.hp * 0.85); b.say(`司令部の地図: ${e.name} の弱点を突いた(HP-15%)`, "skill"); b.fx({ k: "hit", id: e.id, d: 0, hp: e.hp }); } } } },
+  // ボス撃破の報酬(3つから選ぶ)。強い代わりに欠点がある
+  handload:  { name: "手詰めの弾", desc: "毎ターンのAP回復+1、ただし通常攻撃のダメージ-6", mod: { apRegen: v => v + 1, basicAtk: v => v - 6 } },
+  combatDrug:{ name: "戦闘薬", desc: "味方の与ダメージ+20%、ただし戦闘勝利後の回復がなくなる", mod: { dmgOut: (v, b, c) => c.src.side === "ally" && c.src.max ? v * 1.2 : v } },
+  hmgMount:  { name: "重機関銃架", desc: "全体攻撃の与ダメージ+40%、ただし単体攻撃は-15%", mod: { dmgOut: (v, b, c) => !(c.src.side === "ally" && c.src.max) ? v : c.single ? v * 0.85 : v * 1.4 } },
+  serum:     { name: "血清", desc: "出血・骨折を受けない、ただし回復量-25%",
+    on: { resistStatus: () => true }, mod: { healAmt: (v, b, c) => c.fromItem ? v : v * 0.75 } },
+  blackbox:  { name: "ブラックボックス", desc: "スキルを覚えるたび、ランダムなスキル1つも強化される、ただしAP最大値-1", mod: { apMax: v => v - 1 } },
+  contract:  { name: "傭兵の契約書", desc: "戦闘で得るクレジット2倍、ただしトレーダーの価格+50%" },
 };
+// レア度: c=よく出る / u=ときどき / r=まれ / b=ボス撃破の報酬(3択)
+const RELIC_TIER = {
+  energy: "c", headset: "c", plate: "c", mag: "c", laser: "c", pouch: "c", belt: "c", radio: "c", painkill: "c", lootbag: "c",
+  medkitR: "c", tracer: "c", barbed: "c", canteen: "c", coins: "c", bandRoll: "c", helmet: "c", ration: "c", compass: "c", binocular: "c", patch: "c", sknife: "c", relay: "c", luckcoin: "c",
+  dogtag: "u", holo: "u", wallet: "u", adrenal: "u", ceramic: "u", goggles: "u", flare: "u", manual: "u",
+  anticoag: "u", hunter: "u", ram: "u", scope2: "u", medbag: "u", spotDrone: "u", riposte: "u", thrift: "u", executioner: "u", demo: "u", fieldManual: "u", bug: "u",
+  surgeon: "r", deadshot: "r", autoload: "r", linkRadio: "r", phoenix: "r", kevlar: "r", warmap: "r",
+  rig: "b", hooch: "b", armor: "b", handload: "b", combatDrug: "b", hmgMount: "b", serum: "b", blackbox: "b", contract: "b",
+};
+for (const k in RELICS) RELICS[k].tier = RELIC_TIER[k] || "c";
+const TIER_NAME = { c: "よく出る", u: "ときどき", r: "まれ", b: "ボス報酬" };
 
 // ---- 味方キャラ(skillsの先頭が初期スキル、残りは道中で覚える候補) ----
 const PARTY_ALL = [

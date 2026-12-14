@@ -249,6 +249,7 @@ class Battle {
   heal(t, v, fromItem) {
     let lim = t.max;
     if (!fromItem && CFG.healRule === "cap") lim = Math.min(t.max, Math.max(this.startHp.get(t) ?? t.max, 0) + this.mod("healCapBonus", 0));
+    v = Math.round(this.mod("healAmt", v, { t, fromItem }));
     let h = Math.max(0, Math.min(v, lim - t.hp));
     if (!fromItem && CFG.healRule === "pool") { h = Math.min(h, this.med.left); this.med.left -= h; }
     t.hp += h; return h;
@@ -284,6 +285,7 @@ class Battle {
     } else if (single && target.coverBy && target.coverBy.hp > 0) {
       victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が援護!)`;
     }
+    { const mc = src.side === "enemy" ? this.mod("enemyMiss", 0) : 0; if (mc > 0 && this.rand() < mc) { this.stats.misses++; this.say(`${src.name} の攻撃は外れた`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; } }
     if (victim.parry && single && src.side === "enemy") { victim.parry = victim.parry > 1 ? victim.parry - 1 : 0; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
     if (victim.side === "ally" && src.side === "enemy" && this.tmod(victim, "dodge", false, { src, single })) {
       this.stats.misses++; this.say(`${victim.name} は ${src.name} の攻撃をかわした`, "miss"); this.fx({ k: "miss", id: victim.id }); return null;
@@ -304,7 +306,7 @@ class Battle {
       }
     }
     let d = Math.max(1, Math.floor(base * rate));
-    if (victim.armor > 0 && o && o.noArmor) note += "(装甲無視)";
+    if (victim.armor > 0 && ((o && o.noArmor) || (basic && src.side === "ally" && this.mod("basicNoArmor", false)))) note += "(装甲無視)";
     else if (victim.armor > 0) { // 装甲: 一撃ごとに armorRed を防ぎ、防いだ分だけ削れる。30以上の一撃は追加で20削る
       const red = Math.min(victim.armorRed, d - 1, victim.armor);
       d -= red; victim.armor = Math.max(0, victim.armor - red - (d >= 30 ? 20 : 0));
@@ -315,18 +317,19 @@ class Battle {
       victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); // 1戦闘に1回
     }
     // 照準(aimT)を構えているユニットは、breakAt 以上のダメージで照準が外れる
-    if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= (victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(照準が外れた)"; } }
+    if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= this.mod("breakAt", victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(照準が外れた)"; } }
     this.say(`${src.name} → ${victim.name} に ${d} ダメージ ${note}`, victim.side === "ally" ? "hurt" : "deal");
     this.fx({ k: "hit", id: victim.id, d, hp: victim.hp, guard: !!victim.guard });
     if (traitOf(src) && traitOf(src).self && traitOf(src).self.afterHit && src.hp > 0) traitOf(src).self.afterHit(this, src, victim, d);
+    if (victim.guard && single && victim.side === "ally" && src.side === "enemy" && src.hp > 0) this.on("guardedHit", { victim, src, d });
     if (victim.counter && single && src.side === "enemy" && src.hp > 0 && victim.hp > 0) {
       const c = victim.counter; this.say(`${victim.name} の反撃!`, "skill"); this.hit({ name: victim.name, side: "ally", id: victim.id }, src, c, false);
     }
     if (victim.hp <= 0) {
       this.say(`${victim.name} は倒れた`, "down"); this.fx({ k: "down", id: victim.id, hp: 0 });
-      if (victim.side === "ally") this.stats.anyDown = true;
+      if (victim.side === "ally") { this.stats.anyDown = true; this.on("allyDown", victim); }
       if (victim.side === "enemy") {
-        this.on("enemyDown", victim);
+        this.on("enemyDown", { victim, src, basic });
         for (const x of this.alive(this.enemies)) { const f = ENEMY_AI[x.ai] && ENEMY_AI[x.ai].onFriendDown; if (f) f(this, x, victim); }
       }
     }
@@ -338,7 +341,7 @@ class Battle {
     switch (a.kind) {
       case "guard":
         if (u.noGuard) { this.say(`${u.name} は閃光で目がくらみ、ガードできない`, "miss"); return; }
-        u.guard = true; this.stats.guards++; this.say(`${u.name} はガードを固めた`); this.fx({ k: "guard", id: u.id }); return;
+        u.guard = true; this.stats.guards++; this.say(`${u.name} はガードを固めた`); this.fx({ k: "guard", id: u.id }); this.on("afterGuard", u); return;
       case "attack":
         if (a.target.hp <= 0) { this.stats.fizzles++; this.say(`${u.name} の射撃は空振り(${a.target.name}はもういない)`, "miss"); return; }
         this.hit(u, a.target, this.mod("basicAtk", u.atk), true, true); return;
@@ -361,6 +364,7 @@ class Battle {
         this.ap -= s.cost; this.stats.skills++; if (s.heavy) this.stats.heavy++;
         this.say(`${u.name} の${s.name}!(AP-${s.cost})`, "skill");
         SKILLS[a.skill].use(this, u, a.target, s.val);
+        this.on("afterSkill", { u, skill: a.skill, s, target: a.target });
         return;
       }
     }

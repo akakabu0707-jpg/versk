@@ -390,6 +390,7 @@ class Battle {
   heal(t, v, fromItem) {
     let lim = t.max;
     if (!fromItem && CFG.healRule === "cap") lim = Math.min(t.max, Math.max(this.startHp.get(t) ?? t.max, 0) + this.mod("healCapBonus", 0));
+    v = Math.round(this.mod("healAmt", v, { t, fromItem }));
     let h = Math.max(0, Math.min(v, lim - t.hp));
     if (!fromItem && CFG.healRule === "pool") { h = Math.min(h, this.med.left); this.med.left -= h; }
     t.hp += h; return h;
@@ -425,6 +426,7 @@ class Battle {
     } else if (single && target.coverBy && target.coverBy.hp > 0) {
       victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が援護!)`;
     }
+    { const mc = src.side === "enemy" ? this.mod("enemyMiss", 0) : 0; if (mc > 0 && this.rand() < mc) { this.stats.misses++; this.say(`${src.name} の攻撃は外れた`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; } }
     if (victim.parry && single && src.side === "enemy") { victim.parry = victim.parry > 1 ? victim.parry - 1 : 0; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
     if (victim.side === "ally" && src.side === "enemy" && this.tmod(victim, "dodge", false, { src, single })) {
       this.stats.misses++; this.say(`${victim.name} は ${src.name} の攻撃をかわした`, "miss"); this.fx({ k: "miss", id: victim.id }); return null;
@@ -445,7 +447,7 @@ class Battle {
       }
     }
     let d = Math.max(1, Math.floor(base * rate));
-    if (victim.armor > 0 && o && o.noArmor) note += "(装甲無視)";
+    if (victim.armor > 0 && ((o && o.noArmor) || (basic && src.side === "ally" && this.mod("basicNoArmor", false)))) note += "(装甲無視)";
     else if (victim.armor > 0) { // 装甲: 一撃ごとに armorRed を防ぎ、防いだ分だけ削れる。30以上の一撃は追加で20削る
       const red = Math.min(victim.armorRed, d - 1, victim.armor);
       d -= red; victim.armor = Math.max(0, victim.armor - red - (d >= 30 ? 20 : 0));
@@ -456,18 +458,19 @@ class Battle {
       victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); // 1戦闘に1回
     }
     // 照準(aimT)を構えているユニットは、breakAt 以上のダメージで照準が外れる
-    if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= (victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(照準が外れた)"; } }
+    if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= this.mod("breakAt", victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(照準が外れた)"; } }
     this.say(`${src.name} → ${victim.name} に ${d} ダメージ ${note}`, victim.side === "ally" ? "hurt" : "deal");
     this.fx({ k: "hit", id: victim.id, d, hp: victim.hp, guard: !!victim.guard });
     if (traitOf(src) && traitOf(src).self && traitOf(src).self.afterHit && src.hp > 0) traitOf(src).self.afterHit(this, src, victim, d);
+    if (victim.guard && single && victim.side === "ally" && src.side === "enemy" && src.hp > 0) this.on("guardedHit", { victim, src, d });
     if (victim.counter && single && src.side === "enemy" && src.hp > 0 && victim.hp > 0) {
       const c = victim.counter; this.say(`${victim.name} の反撃!`, "skill"); this.hit({ name: victim.name, side: "ally", id: victim.id }, src, c, false);
     }
     if (victim.hp <= 0) {
       this.say(`${victim.name} は倒れた`, "down"); this.fx({ k: "down", id: victim.id, hp: 0 });
-      if (victim.side === "ally") this.stats.anyDown = true;
+      if (victim.side === "ally") { this.stats.anyDown = true; this.on("allyDown", victim); }
       if (victim.side === "enemy") {
-        this.on("enemyDown", victim);
+        this.on("enemyDown", { victim, src, basic });
         for (const x of this.alive(this.enemies)) { const f = ENEMY_AI[x.ai] && ENEMY_AI[x.ai].onFriendDown; if (f) f(this, x, victim); }
       }
     }
@@ -479,7 +482,7 @@ class Battle {
     switch (a.kind) {
       case "guard":
         if (u.noGuard) { this.say(`${u.name} は閃光で目がくらみ、ガードできない`, "miss"); return; }
-        u.guard = true; this.stats.guards++; this.say(`${u.name} はガードを固めた`); this.fx({ k: "guard", id: u.id }); return;
+        u.guard = true; this.stats.guards++; this.say(`${u.name} はガードを固めた`); this.fx({ k: "guard", id: u.id }); this.on("afterGuard", u); return;
       case "attack":
         if (a.target.hp <= 0) { this.stats.fizzles++; this.say(`${u.name} の射撃は空振り(${a.target.name}はもういない)`, "miss"); return; }
         this.hit(u, a.target, this.mod("basicAtk", u.atk), true, true); return;
@@ -502,6 +505,7 @@ class Battle {
         this.ap -= s.cost; this.stats.skills++; if (s.heavy) this.stats.heavy++;
         this.say(`${u.name} の${s.name}!(AP-${s.cost})`, "skill");
         SKILLS[a.skill].use(this, u, a.target, s.val);
+        this.on("afterSkill", { u, skill: a.skill, s, target: a.target });
         return;
       }
     }
@@ -657,8 +661,8 @@ Object.assign(CFG, {
 const STATUSES = {
   bleed: { name: "出血", got: "出血した", badness: 15,
     tick(b, u) {
-      u.hp = Math.max(0, u.hp - 5); b.stats.bleedDmg += 5;
-      b.say(`${u.name} は出血で 5 ダメージ`, "hurt"); b.fx({ k: "hit", id: u.id, d: 5, hp: u.hp });
+      const bd = b.has("patch") ? 2 : 5; u.hp = Math.max(0, u.hp - bd); b.stats.bleedDmg += bd;
+      b.say(`${u.name} は出血で ${bd} ダメージ`, "hurt"); b.fx({ k: "hit", id: u.id, d: bd, hp: u.hp });
       if (u.hp <= 0) { b.say(`${u.name} は倒れた`, "down"); b.stats.anyDown = true; }
     } },
   fract: { name: "骨折", got: "骨折した(速度-4)", spd: -4, badness: 10 },
@@ -828,8 +832,9 @@ const ROLE_POOL = {
 function TURN_END(b) {
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(持続治療)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
-    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, e.lacerV, false, false, false, { noArmor: true }); if (e.hp <= 0) continue; }
-    if (e.poison > 0) { e.poison--; b.hit({ name: "毒", side: "ally", id: "poison" }, e, e.poisonV, false, false, false, { noArmor: true }); }
+    const dm = b.has("anticoag") ? 1.5 : 1;
+    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, Math.round(e.lacerV * dm), false, false, false, { noArmor: true }); if (e.hp <= 0) continue; }
+    if (e.poison > 0) { e.poison--; b.hit({ name: "毒", side: "ally", id: "poison" }, e, Math.round(e.poisonV * dm), false, false, false, { noArmor: true }); }
     if (e.shellIn > 0 && e.hp > 0) { e.shellIn--; if (e.shellIn === 0) { b.say(`${e.shellBy} の要請した砲弾が着弾!`, "skill"); b.fx({ k: "shake" }); b.hit({ name: "砲撃", side: "ally", id: "shell" }, e, e.shellV, false, false, false, { noArmor: true }); } }
   }
 }
@@ -881,7 +886,75 @@ const RELICS = {
   lootbag:  { name: "戦利品袋", desc: "戦闘で得るクレジット+30%" },
   manual:   { name: "野戦教本", desc: "スキルを覚えるときの候補が4つになる" },
   surgeon:  { name: "外科キット", desc: "ステージ突破時、全員のHPが全回復する(上位難易度の報酬)" },
+  // ---- v1.7 で追加(大半は最初から出る) ----
+  // よく出る
+  medkitR:   { name: "携帯救急箱", desc: "戦闘開始時、HPが最も低い味方のHP+10",
+    on: { afterPlan: b => { if (b.turn !== 1) return; const t = b.alive(b.party).sort((x, y) => x.hp / x.max - y.hp / y.max)[0]; if (t && t.hp < t.max) { const h = b.heal(t, 10, true); if (h) { b.say(`携帯救急箱: ${t.name} のHP+${h}`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); } } } } },
+  tracer:    { name: "曳光弾", desc: "マーク中の敵への与ダメージ+10%", mod: { dmgOut: (v, b, c) => c.victim.mark > 0 ? v * 1.1 : v } },
+  barbed:    { name: "有刺鉄線", desc: "ガード中に単体攻撃を受けると、攻撃してきた敵に8ダメージ",
+    on: { guardedHit: (b, c) => { b.say("有刺鉄線!", "skill"); b.hit({ name: "有刺鉄線", side: "ally", id: "barbed" }, c.src, 8, false); } } },
+  canteen:   { name: "水筒", desc: "戦闘勝利後の回復+5%" },
+  coins:     { name: "小銭入れ", desc: "戦闘で得るクレジット+15" },
+  bandRoll:  { name: "包帯ロール", desc: "スキルによる回復量+5", mod: { healAmt: (v, b, c) => c.fromItem ? v : v + 5 } },
+  helmet:    { name: "防弾ヘルメット", desc: "1ターン目、味方全員の被ダメージ-30%",
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const u of b.alive(b.party)) u.cut = Math.max(u.cut || 0, 0.3); } } },
+  ration:    { name: "携帯食", desc: "安全地帯での回復+15%" },
+  compass:   { name: "コンパス", desc: "行き先の候補が1つ増える(4つ)" },
+  binocular: { name: "双眼鏡", desc: "敵の狙撃手の照準を、半分のダメージで外せる", mod: { breakAt: v => Math.ceil(v / 2) } },
+  patch:     { name: "止血パッチ", desc: "出血のダメージを5→2に減らす" },
+  sknife:    { name: "サバイバルナイフ", desc: "通常攻撃で敵を倒すと、その味方のHP+8",
+    on: { enemyDown: (b, c) => { if (c && c.basic && c.src && c.src.side === "ally" && c.src.hp > 0 && c.src.max) { const h = b.heal(c.src, 8, true); if (h) { b.say(`サバイバルナイフ: ${c.src.name} のHP+${h}`, "heal"); b.fx({ k: "heal", id: c.src.id, hp: c.src.hp }); } } } } },
+  relay:     { name: "無線中継器", desc: "各ターン最初のガードでAP+1",
+    on: { afterGuard: (b, u) => { if (b.relayT === b.turn) return; b.relayT = b.turn; if (b.ap < b.apMax()) { b.ap++; b.say("無線中継器: AP+1", "skill"); } } } },
+  luckcoin:  { name: "幸運のコイン", desc: "敵の攻撃が5%の確率で外れる", mod: { enemyMiss: v => v + 0.05 } },
+  // ときどき出る
+  anticoag:  { name: "抗凝固剤", desc: "敵の出血・毒の継続ダメージ+50%" },
+  hunter:    { name: "狩人の記録", desc: "マーク中の敵を倒すと、次のターンのAP+2",
+    on: { enemyDown: (b, c) => { if (c && c.victim && c.victim.mark > 0) { b.apNext = (b.apNext || 0) + 2; b.say("狩人の記録: 次のターンのAP+2", "skill"); } } } },
+  ram:       { name: "破城槌", desc: "タンクの与ダメージ+30%", mod: { dmgOut: (v, b, c) => c.src.cls === "tank" ? v * 1.3 : v } },
+  scope2:    { name: "狙撃スコープ", desc: "アタッカーの単体スキルの与ダメージ+20%", mod: { dmgOut: (v, b, c) => c.src.cls === "assault" && c.single && !c.basic ? v * 1.2 : v } },
+  medbag:    { name: "救急バッグ", desc: "サポーターが生きている間、回復量+25%", mod: { healAmt: (v, b, c) => !c.fromItem && b.alive(b.party).some(u => u.cls === "support") ? v * 1.25 : v } },
+  spotDrone: { name: "偵察ドローン", desc: "リコンがスキルを使うと、次のターンのAP+1",
+    on: { afterSkill: (b, c) => { if (c.u.cls === "recon") { b.apNext = (b.apNext || 0) + 1; } } } },
+  riposte:   { name: "逆襲の構え", desc: "ガードした味方は、次のターン与ダメージ1.3倍", on: { afterGuard: (b, u) => { u.buffNext = Math.max(u.buffNext || 0, 1.3); } } },
+  thrift:    { name: "節約の報酬", desc: "ターン終了時にAPが4以上残っていれば、味方全員のHP+4",
+    on: { turnEnd: b => { if (b.ap < 4) return; for (const u of b.alive(b.party)) { const h = b.heal(u, 4, true); if (h) b.fx({ k: "heal", id: u.id, hp: u.hp }); } b.say("節約の報酬: 全員のHP+4", "heal"); } } },
+  executioner:{ name: "処刑人の弾", desc: "HP30%以下の敵への与ダメージ+30%", mod: { dmgOut: (v, b, c) => c.victim.hp <= c.victim.max * 0.3 ? v * 1.3 : v } },
+  demo:      { name: "爆薬", desc: "全体攻撃の与ダメージ+20%", mod: { dmgOut: (v, b, c) => !c.single && c.src.side === "ally" && c.src.max ? v * 1.2 : v } },
+  fieldManual:{ name: "応急処置の手引き", desc: "戦闘中に倒れた味方が、戦闘後にHP1ではなく最大HPの25%で復帰する" },
+  bug:       { name: "盗聴器", desc: "戦闘開始時、1ターンの間だけ敵の行動がすべて見える",
+    on: { afterPlan: b => { if (b.turn === 1) b.reveal = true; } } },
+  // まれに出る
+  deadshot:  { name: "精密照準", desc: "味方の通常攻撃が装甲を無視する", mod: { basicNoArmor: () => true } },
+  autoload:  { name: "自動給弾装置", desc: "スキルを使うたび、25%の確率で使ったAPの半分が戻る",
+    on: { afterSkill: (b, c) => { if (c.s.cost >= 2 && b.rand() < 0.25) { const g = Math.min(Math.floor(c.s.cost / 2), b.apMax() - b.ap); if (g > 0) { b.ap += g; b.say(`自動給弾装置: AP+${g}`, "skill"); } } } } },
+  linkRadio: { name: "連携無線", desc: "同じターンに同じ敵を2回目以降に攻撃すると、与ダメージ+25%",
+    mod: { dmgOut: (v, b, c) => { const hit = c.victim.hitT === b.turn; c.victim.hitT = b.turn; return hit ? v * 1.25 : v; } } },
+  phoenix:   { name: "不屈の部隊章", desc: "1戦闘に1回、味方が倒れたときHP30%で立ち上がる",
+    on: { allyDown: (b, u) => { if (b.stats.phoenix) return; b.stats.phoenix = 1; u.hp = Math.max(1, Math.round(u.max * 0.3)); b.say(`不屈の部隊章: ${u.name} が立ち上がった(HP${u.hp})`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } } },
+  kevlar:    { name: "ケブラー繊維", desc: "全員の最大HP+15" },
+  warmap:    { name: "司令部の地図", desc: "ボス戦の開始時、ボスのHP-15%",
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const e of b.alive(b.enemies)) if (e.boss) { e.hp = Math.round(e.hp * 0.85); b.say(`司令部の地図: ${e.name} の弱点を突いた(HP-15%)`, "skill"); b.fx({ k: "hit", id: e.id, d: 0, hp: e.hp }); } } } },
+  // ボス撃破の報酬(3つから選ぶ)。強い代わりに欠点がある
+  handload:  { name: "手詰めの弾", desc: "毎ターンのAP回復+1、ただし通常攻撃のダメージ-6", mod: { apRegen: v => v + 1, basicAtk: v => v - 6 } },
+  combatDrug:{ name: "戦闘薬", desc: "味方の与ダメージ+20%、ただし戦闘勝利後の回復がなくなる", mod: { dmgOut: (v, b, c) => c.src.side === "ally" && c.src.max ? v * 1.2 : v } },
+  hmgMount:  { name: "重機関銃架", desc: "全体攻撃の与ダメージ+40%、ただし単体攻撃は-15%", mod: { dmgOut: (v, b, c) => !(c.src.side === "ally" && c.src.max) ? v : c.single ? v * 0.85 : v * 1.4 } },
+  serum:     { name: "血清", desc: "出血・骨折を受けない、ただし回復量-25%",
+    on: { resistStatus: () => true }, mod: { healAmt: (v, b, c) => c.fromItem ? v : v * 0.75 } },
+  blackbox:  { name: "ブラックボックス", desc: "スキルを覚えるたび、ランダムなスキル1つも強化される、ただしAP最大値-1", mod: { apMax: v => v - 1 } },
+  contract:  { name: "傭兵の契約書", desc: "戦闘で得るクレジット2倍、ただしトレーダーの価格+50%" },
 };
+// レア度: c=よく出る / u=ときどき / r=まれ / b=ボス撃破の報酬(3択)
+const RELIC_TIER = {
+  energy: "c", headset: "c", plate: "c", mag: "c", laser: "c", pouch: "c", belt: "c", radio: "c", painkill: "c", lootbag: "c",
+  medkitR: "c", tracer: "c", barbed: "c", canteen: "c", coins: "c", bandRoll: "c", helmet: "c", ration: "c", compass: "c", binocular: "c", patch: "c", sknife: "c", relay: "c", luckcoin: "c",
+  dogtag: "u", holo: "u", wallet: "u", adrenal: "u", ceramic: "u", goggles: "u", flare: "u", manual: "u",
+  anticoag: "u", hunter: "u", ram: "u", scope2: "u", medbag: "u", spotDrone: "u", riposte: "u", thrift: "u", executioner: "u", demo: "u", fieldManual: "u", bug: "u",
+  surgeon: "r", deadshot: "r", autoload: "r", linkRadio: "r", phoenix: "r", kevlar: "r", warmap: "r",
+  rig: "b", hooch: "b", armor: "b", handload: "b", combatDrug: "b", hmgMount: "b", serum: "b", blackbox: "b", contract: "b",
+};
+for (const k in RELICS) RELICS[k].tier = RELIC_TIER[k] || "c";
+const TIER_NAME = { c: "よく出る", u: "ときどき", r: "まれ", b: "ボス報酬" };
 
 // ---- 味方キャラ(skillsの先頭が初期スキル、残りは道中で覚える候補) ----
 const PARTY_ALL = [
@@ -1483,12 +1556,26 @@ class Run {
     this.lockedRelics = opts.lockedRelics || []; this.bossesKilled = []; this.diff = opts.diff || "silver"; this.obsKills = 0;
     this.stats = { battles: 0, elites: 0, skillsGot: 0, upgrades: 0 };
   }
-  has(r) { return this.relics.includes(r); }
-  relicPool() { return Object.keys(RELICS).filter(r => !this.relics.includes(r) && !(this.lockedRelics || []).includes(r)); }
+  has(r) { return (this.relics || []).includes(r); }
+  relicPool(tiers) { return Object.keys(RELICS).filter(r => !this.relics.includes(r) && !(this.lockedRelics || []).includes(r) && (!tiers || tiers.includes(RELICS[r].tier))); }
+  // レア度を引いてから、その格のレリックを1つ(格が空なら別の格へ)。w: {c,u,r} の重み
+  rollRelic(w = { c: 55, u: 33, r: 12 }) {
+    const x = this.rand() * (w.c + w.u + w.r), t = x < w.c ? "c" : x < w.c + w.u ? "u" : "r";
+    for (const tt of [t, "u", "c", "r"]) { const p = this.relicPool([tt]); if (p.length) return this.pick(p); }
+    return null;
+  }
+  // ボス報酬の3択(ボスの格が足りなければ「まれ」で埋める)
+  bossRelicOffer() {
+    const p = this.relicPool(["b"]).map(r => [this.rand(), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 3);
+    if (p.length < 3) for (const r of this.relicPool(["r"])) if (p.length < 3 && !p.includes(r)) p.push(r);
+    return p;
+  }
+  chooseRelic(i) { if (!this.relicOffer) return; const r = i == null ? null : this.relicOffer[i]; if (r) { this.gainRelic(r); if (this.reward) this.reward.relic = r; } this.relicOffer = null; }
   gainRelic(r) {
     if (!r || this.has(r)) return;
     this.relics.push(r); this.note(`レリック「${RELICS[r].name}」を入手`);
     if (r === "armor") for (const u of this.members) { u.max += 25; u.hp += 25; u.spd -= 2; }
+    if (r === "kevlar") for (const u of this.members) { u.max += 15; u.hp += 15; }
   }
   pick(arr) { return arr[Math.floor(this.rand() * arr.length)]; }
   note(t) { this.journal.push(t); }
@@ -1502,7 +1589,8 @@ class Run {
     if (this.step >= this.steps) return [{ type: "boss" }];
     const w = this.step < 2 ? { battle: 5, event: 3, trader: 1 } : { battle: 4, elite: 2, event: 3, trader: 2, rest: 2 };
     const out = [];
-    while (out.length < 3) {
+    const NN = this.has("compass") ? 4 : 3;
+    while (out.length < NN) {
       let r = this.rand() * Object.values(w).reduce((a, b) => a + b), t;
       for (const k in w) { r -= w[k]; if (r <= 0) { t = k; break; } }
       t = t || "battle";
@@ -1522,7 +1610,7 @@ class Run {
     if (n.type === "boss") return this.startBattle(MAPS[this.map].boss, "boss");
     if (n.type === "trader") return this.openTrader(n.who);
     if (n.type === "event") return this.openEvent();
-    if (n.type === "rest") { for (const u of this.members) { u.hp = Math.min(u.max, Math.max(1, u.hp) + Math.ceil(u.max * CFG.restHeal)); u.fract = false; } this.note("安全地帯で休んだ"); this.restDone = true; this.phase = "rest"; }
+    if (n.type === "rest") { for (const u of this.members) { u.hp = Math.min(u.max, Math.max(1, u.hp) + Math.ceil(u.max * (CFG.restHeal + (this.has("ration") ? 0.15 : 0)))); u.fract = false; } this.note("安全地帯で休んだ"); this.restDone = true; this.phase = "rest"; }
   }
   startBattle(ids, kind) {
     const names = { battle: "戦闘", elite: "強敵", boss: "ボス" };
@@ -1536,8 +1624,8 @@ class Run {
     const b = this.battle, kind = this.battleKind;
     if (this.has("rig")) this.apCarry = Math.floor(b.ap / 2);
     if (b.result === "lose") { this.phase = "over"; this.note(`ステージ${this.stage}の${this.step >= this.steps ? "ボス戦" : (this.step + 1) + "地点目"}で全滅`); return; }
-    for (const u of this.members) if (u.hp <= 0) { u.hp = 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
-    const ah = (this.has("radio") ? 0.3 : CFG.afterHeal) * (diffMods(this.diff).heal || 1);
+    for (const u of this.members) if (u.hp <= 0) { u.hp = this.has("fieldManual") ? Math.ceil(u.max * 0.25) : 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
+    const ah = this.has("combatDrug") ? 0 : ((this.has("radio") ? 0.3 : CFG.afterHeal) + (this.has("canteen") ? 0.05 : 0)) * (diffMods(this.diff).heal || 1);
     for (const u of this.members) u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * ah));
     if (kind === "boss") {
       this.stats.bosses = (this.stats.bosses || 0) + 1;
@@ -1550,8 +1638,8 @@ class Run {
       // ステージクリア報酬: クレジット・レリック・スキル(上限なら強化)・回復
       const rub = 150; this.rub += rub;
       const sh = this.stageHealText();
-      const r = this.pick(this.relicPool()); if (r) this.gainRelic(r);
-      this.reward = { rub, loot: [sh], relic: r, stageClear: true };
+      this.relicOffer = this.bossRelicOffer();
+      this.reward = { rub, loot: [sh], relic: null, stageClear: true };
       this.offer = this.skillOffer(); this.stageAdvance = true;
       this.phase = "reward"; return;
     }
@@ -1562,6 +1650,8 @@ class Run {
     else if (kind === "elite") fragGot = this.gainFrag("強敵から回収");
     let rub = (kind === "elite" ? 100 + Math.floor(this.rand() * 30) : 45 + Math.floor(this.rand() * 30));
     if (this.has("lootbag")) rub = Math.round(rub * 1.3);
+    if (this.has("coins")) rub += 15;
+    if (this.has("contract")) rub *= 2;
     const loot = [];
     if (b.stats.escaped) { rub = Math.max(0, rub - FLEE_PENALTY * b.stats.escaped); loot.push(`${b.stats.escaped}体に逃げられた(-${FLEE_PENALTY * b.stats.escaped}cr)`); }
     if (this.quest) { // Galtの依頼: 次の戦闘で誰も倒れずに勝つ
@@ -1573,7 +1663,7 @@ class Run {
     if (this.rand() < (kind === "elite" ? 1 : 0.5)) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < ITEM_MAX) { this.items.push(it); loot.push(ITEMS[it].name); } }
     if (fragGot) loot.push(`通行証の断片 ${this.frags}/${FRAG_NEED}`);
     this.reward = { rub, loot };
-    if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.pick(this.relicPool()); if (r) { this.gainRelic(r); this.reward.relic = r; } }
+    if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.rollRelic(); if (r) { this.gainRelic(r); this.reward.relic = r; } }
     else this.offer = null;
     this.phase = "reward";
   }
@@ -1600,10 +1690,12 @@ class Run {
     return out;
   }
   takeSkill(i) {
+    if (this.relicOffer) this.relicOffer = null; // レリックの3択を飛ばした場合
     if (i != null && this.offer && this.offer[i]) {
       const { u, s, up } = this.offer[i];
       if (up) { u.up.push(s); this.stats.upgrades++; this.note(`${u.name} の ${SKILLS[s].name} を強化`); }
-      else { u.skills.push(s); this.stats.skillsGot++; this.note(`${u.name} が ${SKILLS[s].name} を習得`); }
+      else { u.skills.push(s); this.stats.skillsGot++; this.note(`${u.name} が ${SKILLS[s].name} を習得`);
+        if (this.has("blackbox")) { const c = []; for (const m of this.members) for (const k of m.skills) if (!m.up.includes(k)) c.push([m, k]); const x = c.length ? this.pick(c) : null; if (x) { x[0].up.push(x[1]); this.note(`ブラックボックス: ${x[0].name} の ${SKILLS[x[1]].name} を強化`); } } }
     }
     else if (this.offer) { this.rub += 30; this.note("スキルを見送り、+30cr"); }
     this.offer = null; this.next();
@@ -1615,8 +1707,8 @@ class Run {
     this.note("通行証を組み立て、Exodus Portへ向かう");
     const rub = 150; this.rub += rub;
     const sh = this.stageHealText();
-    const r = this.pick(this.relicPool()); if (r) this.gainRelic(r);
-    this.reward = { rub, loot: [sh], relic: r, stageClear: true };
+    this.relicOffer = this.bossRelicOffer();
+    this.reward = { rub, loot: [sh], relic: null, stageClear: true };
     this.offer = this.skillOffer(); this.stageAdvance = true; this.phase = "reward";
   }
   next() {
@@ -1640,11 +1732,12 @@ class Run {
       if (CFG.healRule === "pool") goods.push({ kind: "med", price: 50 });
     }
     if (who === "Haze") {
-      const pool = this.relicPool().map(r => [this.rand(), r]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-      for (const r of pool.slice(0, 2)) goods.push({ kind: "relic", relic: r, price: 150 + Math.floor(this.rand() * 4) * 10 });
+      const PR = { c: 120, u: 165, r: 230 }, picked = [];
+      for (let k = 0; k < 4 && picked.length < 2; k++) { const r = this.rollRelic({ c: 45, u: 38, r: 17 }); if (r && !picked.includes(r)) picked.push(r); }
+      for (const r of picked) goods.push({ kind: "relic", relic: r, price: PR[RELICS[r].tier] + Math.floor(this.rand() * 3) * 10 });
       goods.push({ kind: "upgrade", price: 80 });
     }
-    const pm = (this.has("wallet") ? 0.75 : 1) * (diffMods(this.diff).price || 1);
+    const pm = (this.has("wallet") ? 0.75 : 1) * (this.has("contract") ? 1.5 : 1) * (diffMods(this.diff).price || 1);
     if (pm !== 1) for (const g of goods) g.price = Math.round(g.price * pm);
     this.shop = { who, goods }; this.phase = "trader";
   }
@@ -1721,7 +1814,7 @@ class Run {
       else { for (const u of al) u.hp = Math.max(1, u.hp - 12); res = "罠だった。全員HP-12。"; }
     }
     if (id === "vehicle" && i === 0) {
-      const r = this.pick(this.relicPool());
+      const r = this.rollRelic({ c: 70, u: 30, r: 0 });
       if (this.rand() < 0.6 && r) { this.gainRelic(r); res = `荷台からレリック「${RELICS[r].name}」を見つけた。`; }
       else { this.event.done = "待ち伏せだ!"; this.startBattle(["strayS", "strayW"], "battle"); return true; }
     }
@@ -1841,7 +1934,7 @@ function saveRun(r) {
     offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, up: !!o.up })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0,
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null,
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -1854,7 +1947,7 @@ function loadRun(str) {
   Object.assign(r, { stage: d.stage, map: d.map, stageAdvance: d.stageAdvance, seed: d.seed, rrs: d.rrs, items: d.items, rub: d.rub, step: d.step, journal: d.journal, phase: d.phase, nodes: d.nodes,
     relics: d.relics, quest: d.quest, med: d.med, apCarry: d.apCarry, stats: d.stats, battleKind: d.battleKind, reward: d.reward, restDone: d.restDone, event: d.event,
     frags: d.frags || 0, fragStage: !!d.fragStage, pendingFrag: !!d.pendingFrag, clearType: d.clearType || null,
-    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0 });
+    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null });
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   const byId = id => r.members.find(u => u.id === id) || null;
   r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s, up: o.up })) : null;
@@ -1883,6 +1976,7 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
         r.endBattle();
       } else if (r.phase === "gate") { gates++; r.gateChoose(opt.gate !== false); if (r.stageAdvance) reach4++; }
       else if (r.phase === "rest") r.next();
+      else if (r.phase === "reward" && r.relicOffer) r.chooseRelic(0);
       else if (r.phase === "reward") r.takeSkill(r.offer && r.offer.length ? 0 : null);
       else if (r.phase === "trader") {
         const hpr = r.members.reduce((s, u) => s + u.hp, 0) / r.members.reduce((s, u) => s + u.max, 0);
@@ -1909,7 +2003,7 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
 }
 
 
-if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix, ROLE_POOL, TRAITS, diffMods };
+if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix, ROLE_POOL, TRAITS, diffMods, TIER_NAME };
 
 </script>
 <script>
@@ -2007,7 +2101,7 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.6</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.7</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `${R.diff && R.diff !== "silver" ? `<span class="red">${dn.name}</span>` : ""}<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
@@ -2156,7 +2250,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.6", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.7", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
@@ -2186,7 +2280,7 @@ function showStatus() {
     if (u.trait) print(`  特性「${TRAITS[u.trait].name}」: ${TRAITS[u.trait].desc}`, "cy");
     for (const s of u.skills) { const k = skOf(u, s); print(`  ${k.name} ${k.cost}AP: ${k.desc}`, "dim"); }
   }
-  for (const r of R.relics) print(`◇${RELICS[r].name}: ${RELICS[r].desc}`, "heal");
+  for (const r of R.relics) print(`◇${relicLabel(r)}: ${RELICS[r].desc}`, "heal");
 }
 function map() {
   ageLog();
@@ -2202,13 +2296,24 @@ function map() {
     }),
   ]);
 }
+// レリック名にレア度を添える(よく出るものは付けない)
+const relicLabel = r => `${RELICS[r].name}${RELICS[r].tier && RELICS[r].tier !== "c" ? `【${TIER_NAME[RELICS[r].tier]}】` : ""}`;
 function reward() {
   const rw = R.reward;
   if (rw.stageClear) print(R.stage === LAST_STAGE ? "*** 通行証を手に、隠しステージ4 Exodus Portへ ***" : `*** ステージ${R.stage} 突破 *** 次はステージ${R.stage + 1}`, "sys");
   print(`勝利。+${rw.rub}cr${rw.loot.length ? " / " + rw.loot.join("、") : ""}`, "sys");
-  if (rw.relic) print(`◇レリック「${RELICS[rw.relic].name}」: ${RELICS[rw.relic].desc}`, "heal");
+  if (rw.relic) print(`◇レリック「${relicLabel(rw.relic)}」: ${RELICS[rw.relic].desc}`, "heal");
+  if (R.relicOffer && R.relicOffer.length) relicPick(); else rewardSkill();
+}
+// ボス撃破の報酬: レリックを3つから1つ選ぶ(強い代わりに欠点があるものが多い)
+function relicPick() {
+  print("ボス撃破の報酬。レリックを1つ選べ。");
+  menu("> レリックを選ぶ", [statusOp(), { label: "受け取らない", sub: "どれも取らずに進む", go: () => { R.chooseRelic(null); rewardSkill(); } },
+    ...R.relicOffer.map((r, i) => ({ label: `◇${relicLabel(r)}`, sub: RELICS[r].desc, go: () => { R.chooseRelic(i); print(`◇レリック「${relicLabel(r)}」を手に入れた: ${RELICS[r].desc}`, "heal"); persist(); hud(); rewardSkill(); } }))]);
+}
+function rewardSkill() {
   if (R.offer && R.offer.length) {
-    print("スキルを1つ選べ(覚えるのは選んだ1人だけ)。");
+    print(`スキルを1つ選べ(覚えるのは選んだ1人だけ)。`);
     menu("> スキル獲得", [statusOp(), { label: "見送る", sub: "+30cr", go: () => { R.takeSkill(null); route(); } },
       ...R.offer.map((o, i) => { const k = skillInfo(o.s, o.up); return { label: `${o.u.name}: ${o.up ? "強化 " : ""}${k.name}`, sub: `${k.cost}AP ${k.desc}`, go: () => { print(`> ${o.u.name} が ${k.name} を${o.up ? "強化" : "習得"}`, "sys"); R.takeSkill(i); route(); } }; })]);
   } else menu("> 戦利品", [statusOp(), { label: "次へ ▶", cls: "main", go: () => { R.takeSkill(null); route(); } }]);
@@ -2235,7 +2340,7 @@ function trader(keep) {
     if (x.kind === "upgrade") { t = "スキル強化"; d = "スキル1つを+にする"; }
     if (x.kind === "heal") { t = "治療"; d = "全員HP+40%、状態異常を治す"; }
     if (x.kind === "med") { t = "医療物資"; d = "+100"; }
-    if (x.kind === "relic") { t = "◇" + RELICS[x.relic].name; d = RELICS[x.relic].desc; }
+    if (x.kind === "relic") { t = "◇" + relicLabel(x.relic); d = RELICS[x.relic].desc; }
     const full = x.kind === "item" && R.items.length >= 5;
     return { label: `${t}  ${x.sold ? "済" : x.price + "cr"}`, sub: d + (full ? "(物資がいっぱい)" : ""),
       dis: x.sold || R.rub < x.price || full || (x.kind === "upgrade" && !R.canUpgrade()),
