@@ -236,7 +236,7 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.8</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.8.1</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `${R.diff && R.diff !== "silver" ? `<span class="red">${dn.name}</span>` : ""}<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
@@ -385,7 +385,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.8", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.8.1", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");

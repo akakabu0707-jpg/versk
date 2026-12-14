@@ -131,7 +131,7 @@ class Run {
   startBattle(ids, kind) {
     const names = { battle: "戦闘", elite: "強敵", boss: "ボス" };
     this.battleKind = kind;
-    this.battle = new Battle({ name: names[kind], ids }, (this.rand() * 1e9) | 0, { members: this.members, items: this.items, med: this.med, relics: this.relics, startAp: this.apCarry || 0, scale: this.stageDef.scale, diff: diffMods(this.diff).hp ? diffMods(this.diff) : null });
+    this.battle = new Battle({ name: names[kind], ids }, (this.rand() * 1e9) | 0, { members: this.members, items: this.items, med: this.med, relics: this.relics, startAp: this.apCarry || 0, scale: this.stageDef.scale, diff: this.battleDiff() });
     this.apCarry = 0;
     this.phase = "battle";
   }
@@ -186,6 +186,12 @@ class Run {
     this.phase = "reward";
   }
   // スキル候補3つ。なるべく別々のキャラから
+  // 戦闘に渡す難易度補正(ステージごとの配列なら今のステージの値を選ぶ)
+  battleDiff() {
+    const m = diffMods(this.diff); if (!m.hp) return null;
+    const at = v => Array.isArray(v) ? v[Math.min(this.stage, v.length) - 1] : v;
+    return { hp: at(m.hp), atk: at(m.atk), bossHp: at(m.bossHp), bossAtk: at(m.bossAtk) };
+  }
   // ステージ突破時の回復(難易度で割合が変わる。外科キットで全回復)
   stageHealText() {
     const full = this.has("surgeon"), rate = full ? 1 : (diffMods(this.diff).stageHeal ?? 0.5);
@@ -390,8 +396,9 @@ const META_VER = 1;
 //       price=トレーダー価格の倍率, eliteExtra=このステージ以降、強敵戦に1体追加
 const DIFFS = [
   { id: "silver", name: "PATROL", desc: "標準の難易度", ready: true, mods: {} },
-  { id: "gold", name: "LOCKDOWN", desc: "敵HP+8%・攻撃+5%(ボスも)、戦闘後の回復15%→10%、ステージ突破時の回復50%→35%、トレーダー価格+25%", need: "silver", ready: true,
-    mods: { hp: 1.08, atk: 1.05, bossHp: 1.08, bossAtk: 1.05, heal: 2 / 3, stageHeal: 0.35, price: 1.25 } },
+  { id: "gold", name: "LOCKDOWN", desc: "敵が強くなる(HP+3〜9%・攻撃+2〜6%、ボスも。ステージ1は控えめで、ステージ3が最も厳しい)、戦闘後の回復15%→10%、ステージ突破時の回復50%→35%、トレーダー価格+25%", need: "silver", ready: true,
+    // hp/atk/bossHp/bossAtk は配列ならステージごとの値(1〜4)。序盤は控えめ、後半ほど厳しく
+    mods: { hp: [1.03, 1.06, 1.09, 1.05], atk: [1.02, 1.04, 1.06, 1.03], bossHp: [1.03, 1.06, 1.09, 1.05], bossAtk: [1.02, 1.04, 1.06, 1.03], heal: 2 / 3, stageHeal: 0.35, price: 1.25 } },
   { id: "diamond", name: "BLACKOUT", desc: "さらに上の段階(準備中)", need: "gold", ready: false, mods: {} },
 ];
 const diffMods = id => (DIFFS.find(d => d.id === id) || DIFFS[0]).mods;
