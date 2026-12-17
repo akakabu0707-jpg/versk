@@ -253,6 +253,8 @@ const skOf = (u, id) => skillInfo(id, skLv(u, id));
 const traitOf = u => u && u.trait && typeof TRAITS !== "undefined" ? TRAITS[u.trait] : null;
 
 // 速度: 基本値 + 状態異常の補正(STATUSES[k].spd)
+// 敵を出血させる(ターン終了時に lacerV ずつ。重ねると延長、最大6巡)
+function bleedE(b, t, turns, v) { if (!t || t.hp <= 0 || t.side !== "enemy") return; t.lacer = Math.min(6, (t.lacer || 0) + turns); t.lacerV = Math.max(t.lacerV || 0, v); b.say(`${t.name} は出血している(${t.lacer}巡)`); }
 // ログ1行の幅(全角=1、半角=0.5)。スマホ縦持ちで折り返さない上限
 const LOG_W = 21;
 const textW = s => { let w = 0; for (const c of s) w += c.charCodeAt(0) < 0x2000 || (c >= "\uff61" && c <= "\uff9f") ? 0.5 : 1; return w; };
@@ -270,7 +272,8 @@ function makeMember(p, allSkills, i) {
 
 // ターンごとにリセットする一時状態(標準メカニクスの旗)
 const TURN_FLAGS = { cut: 0, parry: 0, guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
-  counter: 0, buff: 0, staggered: false, dazed: false };
+  counter: 0, buff: 0, staggered: false, dazed: false,
+  tookTurn: 0, endure: false, grit: 0, thorns: false, coat: false, tauntTo: null }; // v2.2: 後の先・耐え忍び・棘鎧・毒塗り・睨み
 
 class Battle {
   // enc: { name, ids:[ENEMIESのキー...] }
@@ -326,7 +329,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT", "trapN", "trapV", "confuse", "freezeNext", "bank", "carryAll", "intercept", "interceptBy", "steadfast", "allyActed"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -370,7 +373,8 @@ class Battle {
     this.turn++;
     const before = this.ap + this.apRegen() + this.mod("turnAp", 0, { turn: this.turn }) + (this.apNext || 0);
     this.apNext = 0; this.taunt = null;
-    this.ap = Math.min(this.apMax(), before);
+    this.ap = Math.min(this.apMax(), before) + (this.bank || 0); this.bank = 0; // 取り置き: 上限を超えて持ち越す
+    this.carryAll = false; this.intercept = 0; this.interceptBy = null; this.steadfast = false; this.allyActed = 0;
     this.stats.wasted += before - this.ap;
     for (const u of [...this.party, ...this.enemies]) Object.assign(u, TURN_FLAGS);
     for (const u of this.party) {
@@ -383,6 +387,12 @@ class Battle {
     this.reveal = this.scoutLeft > 0;
     if (this.scoutLeft > 0) this.scoutLeft--;
     this.intents = this.alive(this.enemies).flatMap(e => [].concat(this.plan(e)));
+    if (this.freezeNext) { // 金縛り: ボス以外は何もしない。ボスは出遅れ、威力半減
+      this.freezeNext = false;
+      this.intents = this.intents.filter(a => a.actor.boss);
+      for (const a of this.intents) { a.actor.suppressed = true; a.actor.staggered = true; }
+      this.say("敵は金縛りにかかっている", "skill");
+    }
     this.on("afterPlan");
   }
   // 敵の狙い: aim = random / lowhp(HP最小) / attacker(攻撃力最大を7割で)
@@ -416,13 +426,15 @@ class Battle {
     const r = this.on("priority", a); if (r !== undefined) return r;
     if (!CFG.defenseFirst) return 0;
     if (a.kind === "guard") return 2;
-    if (a.kind === "skill" && SKILLS[a.skill].pri) return 1;
+    if (a.kind === "skill" && SKILLS[a.skill].pri) return SKILLS[a.skill].pri; // 1=先に動く / -1=最後に動く
     return 0;
   }
   order(actions) {
+    const af = actions.some(a => a.kind === "skill" && SKILLS[a.skill] && SKILLS[a.skill].allyFirst); // 早鐘・機先: 味方全員が先に動く
+    const al = a => a.actor.side === "ally" ? 1 : 0;
     return [...actions, ...this.intents]
       .map(a => ({ a, r: this.rand() }))
-      .sort((x, y) => this.priority(y.a) - this.priority(x.a) || spdOf(y.a.actor) - spdOf(x.a.actor) || x.r - y.r)
+      .sort((x, y) => (af ? al(y.a) - al(x.a) : 0) || this.priority(y.a) - this.priority(x.a) || spdOf(y.a.actor) - spdOf(x.a.actor) || x.r - y.r)
       .map(x => x.a);
   }
   resolve(actions) {
@@ -443,6 +455,12 @@ class Battle {
         this.hit({ name: "仕掛け爆弾", side: "ally" }, a.actor, v, false);
         if (a.actor.hp <= 0 || this.result) continue;
       }
+      if (a.actor.side === "enemy" && this.trapN > 0) {  // 吊り罠: 次に動いた敵から順に
+        this.trapN--;
+        this.say(`吊り罠が ${a.actor.name} を捕らえた!`, "skill");
+        this.hit({ name: "吊り罠", side: "ally" }, a.actor, this.trapV || 20, false);
+        if (a.actor.hp <= 0 || this.result) continue;
+      }
       if (a.actor.side === "ally" && this.etrap && a.kind !== "wait") {  // 敵の罠: 次に動いた味方に発動(ガードは除く)
         if (a.kind === "guard") { /* 身構えていれば踏まない */ }
         else {
@@ -454,11 +472,13 @@ class Battle {
       }
       this.by = a.actor.id; this.seq = (this.seq || 0) + 1;
       this.act(a);
+      if (a.actor.side === "ally") this.allyActed++;
       this.by = null;
     }
     if (!this.result) this.endTurn();
   }
   endTurn() {
+    if (this.carryAll && this.ap > 0) { this.bank = this.ap; this.ap = 0; this.say(`AP${this.bank}を取り置いた`); }
     for (const e of this.enemies) if (e.mark > 0) e.mark--;
     for (const e of this.alive(this.enemies).filter(x => ENEMY_AI[x.ai] && ENEMY_AI[x.ai].endTurn)) ENEMY_AI[e.ai].endTurn(this, e);
     for (const k in STATUSES) if (STATUSES[k].tick) for (const u of this.alive(this.party)) if (u[k]) STATUSES[k].tick(this, u);
@@ -469,6 +489,7 @@ class Battle {
   inflict(victim, kind) {
     if (!CFG.status || victim.side !== "ally" || victim.hp <= 0) return;
     if (victim.guard) return;
+    if (this.steadfast) return; // 不動
     if (this.on("resistStatus", victim)) return;
     const st = STATUSES[kind];
     if (st && !victim[kind]) { victim[kind] = true; this.say(`${victim.name} は${st.got}`, "warn"); this.deb(victim.id); }
@@ -486,6 +507,12 @@ class Battle {
   // 標準メカニクス(旗が立っていれば効く): 煙幕で外れる / 護衛がかばう(guardOf) / 挑発 / 閃光 / 強化 / よろめき /
   //   反撃の構え / 盾・援護防御 / マーク / 遮蔽 / 逃げ腰 / 遠距離(通常攻撃半減) / 隙 / ガード(+AP) / 装甲 / 照準崩し / 反撃
   hit(src, target, base, single, basic, pierce, o) {
+    if (src.side === "enemy" && target.side === "ally") {
+      if (single && src.tauntTo && src.tauntTo.hp > 0) target = src.tauntTo; // 睨み
+      if (single && this.intercept > 0) { this.intercept--; this.stats.misses++; this.say(`${this.interceptBy || "味方"} が割り込み、防いだ`, "miss"); this.fx({ k: "miss", id: target.id }); return null; }
+      if (single && this.confuse > 0 && this.rand() < 0.2) { this.stats.misses++; this.say(`${src.name} の攻撃は外れた(惑わし)`, "miss"); this.fx({ k: "miss", id: target.id }); return null; }
+      const bw = this.alive(this.party).find(u => u.bastion > 0); if (bw && bw !== target && !pierce) target = bw; // 城壁
+    }
     if (src.side === "enemy" && this.smoke && this.rand() < (this.smokeP || 0.5)) {
       this.stats.misses++; this.say(`${src.name} の攻撃は外れた(灰)`, "miss"); this.fx({ k: "miss", id: target.id }); return null;
     }
@@ -508,6 +535,7 @@ class Battle {
       const nm = src.side === "ally" ? "dmgOut" : "dmgIn", ctx = { src, victim, basic, single };
       for (const r of this.relics) { const f = RELICS[r] && RELICS[r].mod && RELICS[r].mod[nm]; if (!f) continue; const r0 = rate; rate = f(rate, this, ctx); if (rate !== r0) note += `(${RELICS[r].name})`; }
     }
+    if (src.side === "enemy" && victim.bastion > 0) { rate *= 0.4; note += "(城壁)"; }
     const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
     if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
     else if (target.side === "ally" && shieldTank && shieldTank !== target) {
@@ -545,6 +573,11 @@ class Battle {
       note += victim.armor > 0 ? `(装甲-${red})` : "(装甲破壊!)";
     }
     victim.hp = Math.max(0, victim.hp - d);
+    if (victim.side === "ally") victim.tookTurn = (victim.tookTurn || 0) + d; // 後の先
+    if (victim.side === "ally" && victim.endure && single && src.side === "enemy") { victim.grit = Math.min(3, (victim.grit || 0) + 1); victim.buffNext = Math.max(victim.buffNext || 0, 1 + 0.25 * victim.grit); } // 耐え忍び
+    if (victim.side === "ally" && victim.thorns && src.side === "enemy" && src.hp > 0) bleedE(this, src, 2, 6); // 棘鎧
+    if (victim.side === "enemy" && src.coat && victim.hp > 0) bleedE(this, victim, 2, 6); // 毒塗り
+    if (victim.side === "enemy" && victim.markHeal > 0 && src.side === "ally" && src.max && src.hp > 0) { const h = this.heal(src, 4); if (h) this.fx({ k: "heal", id: src.id, hp: src.hp }); } // 見立て
     if (victim.hp <= 0 && victim.side === "ally" && !victim.lsUsed && traitOf(victim) && traitOf(victim).self && traitOf(victim).self.lethal) {
       victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); this.fx({ k: "heal", id: victim.id, hp: 1 }); // 1戦闘に1回
     }
@@ -732,7 +765,7 @@ function saveBattle(b) {
   const ref = u => u ? u.id : null;
   const o = {
     enemies: b.enemies.map(plainUnit), intents: b.intents.map(a => ({ ...a, actor: ref(a.actor), target: ref(a.target), targets: a.targets ? a.targets.map(ref) : undefined })),
-    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0, itemT: b.itemT || 0,
+    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0, itemT: b.itemT || 0, x2: { trapN: b.trapN || 0, trapV: b.trapV || 0, confuse: b.confuse || 0, freezeNext: !!b.freezeNext, bank: b.bank || 0 },
     apNext: b.apNext || 0, trap: b.trap || 0, taunt: ref(b.taunt),
   };
   for (const k of BATTLE_REFS) o[k] = ref(b[k]);
@@ -748,7 +781,7 @@ function loadBattle(x, members, items, med, relics) {
   for (const k of BATTLE_REFS) b[k] = any(x[k]);
   b.intents = x.intents.map(a => ({ ...a, actor: any(a.actor), target: any(a.target), targets: a.targets ? a.targets.map(any) : undefined }));
   b.startHp = new Map(x.startHp.map(([id, h]) => [any(id), h]));
-  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, etrap: x.etrap || 0, itemT: x.itemT || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
+  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, etrap: x.etrap || 0, itemT: x.itemT || 0, ...(x.x2 || {}), apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
   b.taunt = any(x.taunt);
   return b;
 }
@@ -916,6 +949,93 @@ const SKILLS = {
     use: (b, u, t, v) => { b.hit(u, t, v, false, false, false, { noArmor: true }); } },
   entry:     { name: "斬り込み", cost: 2, val: 15, up: { cost: 1 }, tgt: "enemy", pri: 1, d: v => `敵単体に${v}、このターンその敵の攻撃を約1/3にし、印を付ける(被ダメ+25%、2ターン)`,
     use: (b, u, t, v) => { b.hit(u, t, v, true); if (t.hp > 0) { t.staggered = true; t.dazed = true; t.mark = 2; t.markV = Math.max(t.markV || 0, 25); b.deb(t.id); } } },
+  // ---- v2.2 追加(各ロールの汎用スキルを20個ずつに)。軸: 出血・印・守りと反撃・溜めと大技・先手・消耗品 ----
+  // アタッカー
+  gouge:     { name: "傷えぐり", cost: 2, val: 20, up: { val: 28 }, tgt: "enemy", d: v => `敵単体に${v}。出血中なら、残りの出血ダメージをすべて今与える`,
+    use: (b, u, t, v) => { const rest = t.lacer > 0 ? t.lacer * (t.lacerV || 0) : 0; b.hit(u, t, v, true); if (rest && t.hp > 0) { t.lacer = 0; b.say("傷口をえぐった", "skill"); b.hit(u, t, rest, false, false, false, { noArmor: true }); } } },
+  chainSickle:{ name: "鎖鎌", cost: 3, val: 10, up: { val: 14 }, tgt: "none", d: v => `敵全体に${v}、出血させる(2巡)`,
+    use: (b, u, t, v) => { for (const e of b.alive(b.foes(u))) { b.hit(u, e, v, false); bleedE(b, e, 2, 6); } } },
+  huntEnd:   { name: "狩り納め", cost: 3, val: 24, up: { val: 32 }, tgt: "none", d: v => `印の付いた敵全員に${v}`,
+    useful: b => b.alive(b.enemies).some(e => e.mark > 0),
+    use: (b, u, t, v) => { const es = b.alive(b.foes(u)).filter(e => e.mark > 0); if (!es.length) { b.say("印の付いた敵がいない", "miss"); return; } for (const e of es) b.hit(u, e, v, true); } },
+  desperate: { name: "捨て鉢", cost: 0, val: 16, up: { val: 20 }, tgt: "enemy", d: v => `動いた時点で残っているAPをすべて使い、1APにつき${v}ダメージ`,
+    use: (b, u, t, v) => { const n = b.ap; if (!n) { b.say(`${u.name} は捨て鉢になったが、APがない`, "miss"); return; } b.ap = 0; b.say(`AP${n}をすべて注ぎ込んだ`, "skill"); b.hit(u, t, n * v, true); } },
+  vanguard:  { name: "先駆け", cost: 2, val: 18, up: { val: 24 }, tgt: "enemy", pri: 1, d: v => `先に動く。この巡でまだ味方が誰も動いていなければ${v * 2}(そうでなければ${v})`,
+    use: (b, u, t, v) => { const f = !b.allyActed; if (f) b.say("誰よりも先に斬り込んだ", "skill"); b.hit(u, t, f ? v * 2 : v, true); } },
+  anything:  { name: "手当たり次第", cost: 2, val: 12, up: { val: 16 }, tgt: "enemy", d: v => `敵単体に「${v}+消耗品1つにつき6」(消耗品は減らない)`,
+    use: (b, u, t, v) => { b.hit(u, t, v + 6 * b.items.length, true); } },
+  goNoSen:   { name: "後の先", cost: 1, val: 200, up: { val: 250 }, tgt: "enemy", pri: -1, d: v => `最後に動く。この巡で自分が受けたダメージの${v / 100}倍を敵単体へ`,
+    use: (b, u, t, v) => { const d = Math.round((u.tookTurn || 0) * v / 100); if (!d) { b.say(`${u.name} は待ったが、何も来なかった`, "miss"); return; } b.hit(u, t, d, true); } },
+  frenzy:    { name: "乱れ斬り", cost: 3, val: 8, up: { val: 11 }, tgt: "none", d: v => `ランダムな敵に${v}×4回`,
+    use: (b, u, t, v) => { for (let i = 0; i < 4; i++) { const es = b.alive(b.foes(u)); if (!es.length) break; b.hit(u, b.pick(es), v, true); } } },
+  cleave:    { name: "一刀両断", cost: 7, val: 120, up: { val: 150 }, tgt: "enemy", heavy: 1, d: v => `敵単体に${v}、装甲無視。次のターン、このキャラは動けない`,
+    use: (b, u, t, v) => { b.hit(u, t, v, true, false, false, { noArmor: true }); u.stunNext = true; b.say(`${u.name} は動けなくなった(次のターン)`, "warn"); } },
+  // サポーター
+  poisonCoat:{ name: "毒塗り", cost: 1, up: { cost: 0 }, tgt: "ally", pri: 1, d: () => "先に動く。このターン、味方単体の攻撃が当たった敵を出血させる(2巡)",
+    use: (b, u, t) => { t.coat = true; b.say(`${t.name} の刃に毒を塗った`, "skill"); } },
+  alarmBell: { name: "早鐘", cost: 3, up: { cost: 2 }, tgt: "none", allyFirst: 1, d: () => "このターン、味方全員が敵より先に動く",
+    use: b => b.say("早鐘が鳴った", "skill") },
+  setAside:  { name: "取り置き", cost: 1, up: { cost: 0 }, tgt: "none", d: () => "このターン残ったAPを、次のターンへ上限を超えて持ち越す",
+    use: b => { b.carryAll = true; b.say("残りのAPを取り置く", "skill"); } },
+  compound:  { name: "調合", cost: 3, up: { cost: 2 }, tgt: "none", d: () => "薬草を1つ作る(物資の上限まで)",
+    use: b => { if (b.items.length >= ITEM_MAX) { b.say("物資がいっぱいで作れない", "miss"); return; } b.items.push("medkit"); b.say("薬草を1つ調合した", "heal"); } },
+  ward:      { name: "加護", cost: 2, up: { cost: 1 }, tgt: "ally", pri: 1, d: () => "先に動く。このターン、味方単体が最初に受ける単体攻撃を無効にする",
+    use: (b, u, t) => { t.parry = Math.max(t.parry || 0, 1); b.say(`${t.name} に加護を与えた`, "skill"); b.fx({ k: "guard", id: t.id }); } },
+  prolong:   { name: "延命", cost: 3, val: 10, up: { cost: 2 }, tgt: "ally", d: () => "味方単体のHPを最大の半分まで戻す(半分以上なら+10)",
+    use: (b, u, t, v) => { const g = t.hp < t.max / 2 ? Math.ceil(t.max / 2) - t.hp : v; b.say(`${t.name} のHP+${b.heal(t, g)}`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); } },
+  holyWater: { name: "清めの水", cost: 3, val: 8, up: { cost: 2, val: 12 }, tgt: "none", d: v => `味方全員の出血・骨折を治し、HP+${v}`,
+    use: (b, u, t, v) => { for (const x of b.alive(b.friends(u))) { x.bleed = x.fract = false; b.heal(x, v); b.fx({ k: "heal", id: x.id, hp: x.hp }); } b.say(`全員の傷を清めた(HP+${v})`, "heal"); } },
+  bloodOath: { name: "血の誓い", cost: 1, up: { cost: 0 }, tgt: "ally", pri: 1, d: () => "先に動く。味方単体がHPを15失い、このターンと次のターンの与ダメ1.5倍",
+    use: (b, u, t) => { t.hp = Math.max(1, t.hp - 15); b.fx({ k: "hit", id: t.id, d: 15, hp: t.hp }); t.buff = Math.max(t.buff || 0, 1.5); t.buffNext = Math.max(t.buffNext || 0, 1.5); b.say(`${t.name} は血で誓った(×1.5)`, "skill"); } },
+  appraise:  { name: "見立て", cost: 2, up: { cost: 1 }, tgt: "enemy", d: () => "敵単体に印(+20%)。2巡の間、その敵に攻撃を当てた味方はHP+4",
+    use: (b, u, t) => { t.mark = Math.max(t.mark || 0, 2); t.markV = Math.max(t.markV || 0, 20); t.markHeal = 2; b.say(`${t.name} の急所を見立てた`, "skill"); } },
+  miracle:   { name: "奇跡", cost: 8, up: { cost: 7 }, tgt: "none", heavy: 1, d: () => "味方全員のHPを全回復し、倒れた味方も立ち上がらせる。1戦闘に1回",
+    useful: b => !b.stats.miracle && b.party.some(x => x.hp < x.max),
+    use: b => { if (b.stats.miracle) { b.say("奇跡は二度は起きない", "miss"); return; } b.stats.miracle = 1;
+      for (const x of b.party) { x.hp = x.max; for (const k in STATUSES) x[k] = false; b.fx({ k: "heal", id: x.id, hp: x.hp }); } b.say("奇跡が起きた。全員が立ち上がった", "heal"); } },
+  // タンク
+  endure:    { name: "耐え忍び", cost: 1, up: { cost: 0 }, tgt: "none", pri: 1, d: () => "ガードと同じ。このターン単体攻撃を受けるたび、次のターンの与ダメ+25%(3回まで)",
+    use: (b, u) => { u.guard = true; u.endure = true; b.stats.guards++; b.say(`${u.name} は耐え忍ぶ構え`); b.fx({ k: "guard", id: u.id }); } },
+  thornMail: { name: "棘鎧", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "先に動く。このターン、自分を攻撃した敵を出血させる(2巡)",
+    use: (b, u) => { u.thorns = true; b.say(`${u.name} の鎧に棘が立った`); } },
+  glare:     { name: "睨み", cost: 1, up: { cost: 0 }, tgt: "enemy", pri: 1, d: () => "先に動く。敵単体に印(+20%)。このターン、その敵の単体攻撃は自分に向く",
+    use: (b, u, t) => { t.mark = Math.max(t.mark || 0, 2); t.markV = Math.max(t.markV || 0, 20); t.tauntTo = u; b.say(`${u.name} が ${t.name} を睨んだ`); } },
+  niou:      { name: "仁王立ち", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "先に動く。このターン被ダメ-40%。次のターン、自分の与ダメ2倍",
+    use: (b, u) => { u.cut = Math.max(u.cut || 0, 0.4); u.buffNext = Math.max(u.buffNext || 0, 2); b.say(`${u.name} は仁王立ちになった`); } },
+  intercept: { name: "割り込み", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "先に動く。このターン、味方への最初の単体攻撃を無効にする",
+    use: (b, u) => { b.intercept = Math.max(b.intercept || 0, 1); b.interceptBy = u.name; b.say(`${u.name} は割り込む構え`); } },
+  clench:    { name: "食いしばり", cost: 1, val: 20, up: { val: 30 }, tgt: "none", d: v => `自分のHP+${v}、出血・骨折を治す`,
+    use: (b, u, t, v) => { u.bleed = u.fract = false; b.say(`${u.name} のHP+${b.heal(u, v)}`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } },
+  crush:     { name: "圧し潰し", cost: 3, val: 20, up: { val: 26 }, tgt: "enemy", d: v => `敵単体に「自分の最大HPの${v}%」ダメージ`,
+    use: (b, u, t, v) => { b.hit(u, t, Math.round(u.max * v / 100), true); } },
+  sacrifice: { name: "捨て石", cost: 2, val: 15, up: { val: 22 }, tgt: "none", d: v => `自分のHPを30失い、ほかの味方全員のHP+${v}`,
+    use: (b, u, t, v) => { u.hp = Math.max(1, u.hp - 30); b.fx({ k: "hit", id: u.id, d: 30, hp: u.hp }); for (const x of b.alive(b.friends(u))) if (x !== u) { b.heal(x, v); b.fx({ k: "heal", id: x.id, hp: x.hp }); } b.say(`${u.name} が身を削った(ほかの全員HP+${v})`, "heal"); } },
+  steadfast: { name: "不動", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "先に動く。このターン、味方全員が出血・骨折を受けず、被ダメ-15%",
+    use: (b, u) => { b.steadfast = true; for (const x of b.alive(b.friends(u))) x.cut = Math.max(x.cut || 0, 0.15); b.say(`${u.name} が踏みとどまらせた`); } },
+  bastion:   { name: "城壁", cost: 6, up: { cost: 5 }, tgt: "none", pri: 1, heavy: 1, d: () => "先に動く。2巡の間、味方全員への攻撃(全体攻撃も)をすべて自分が受け、被ダメ-60%",
+    use: (b, u) => { u.bastion = 2; b.say(`${u.name} が城壁になった`, "skill"); b.fx({ k: "guard", id: u.id }); } },
+  // リコン
+  bloodScent:{ name: "血の匂い", cost: 1, up: { cost: 0 }, tgt: "none", d: () => "出血・毒の敵全員に印(+25%、2巡)",
+    useful: b => b.alive(b.enemies).some(e => e.lacer > 0 || e.poison > 0),
+    use: b => { const es = b.alive(b.enemies).filter(e => e.lacer > 0 || e.poison > 0); for (const e of es) { e.mark = Math.max(e.mark || 0, 2); e.markV = Math.max(e.markV || 0, 25); } b.say(es.length ? `血の匂いを辿った(${es.length}体に印)` : "血の匂いはしない", es.length ? "skill" : "miss"); } },
+  eyeAll:    { name: "目付け", cost: 3, up: { cost: 2 }, tgt: "none", d: () => "敵全体に印(+15%、2巡)",
+    use: b => { for (const e of b.alive(b.enemies)) { e.mark = Math.max(e.mark || 0, 2); e.markV = Math.max(e.markV || 0, 15); } b.say("敵全員に目を付けた", "skill"); } },
+  initiative:{ name: "機先", cost: 2, up: { cost: 1 }, tgt: "enemy", allyFirst: 1, d: () => "このターン、味方全員が敵より先に動き、敵単体の行動を最後に回す",
+    use: (b, u, t) => { t.suppressed = true; b.say(`${t.name} の機先を制した`, "skill"); } },
+  stakeout:  { name: "張り込み", cost: 0, val: 2, up: { val: 3 }, tgt: "none", d: v => `このキャラは何もしない。次のターンのAP+${v}、敵の動きが見える`,
+    use: (b, u, t, v) => { b.apNext = (b.apNext || 0) + v; b.scoutLeft = Math.max(b.scoutLeft || 0, 1); b.say(`${u.name} は息を潜めた(次AP+${v})`); } },
+  pilfer:    { name: "抜き取り", cost: 2, val: 10, up: { val: 14 }, tgt: "enemy", d: v => `敵単体に${v}。半々で消耗品を1つ奪う`,
+    use: (b, u, t, v) => { b.hit(u, t, v, true); if (b.rand() < 0.5 && b.items.length < ITEM_MAX) { const k = b.pick(Object.keys(ITEMS)); b.items.push(k); b.say(`${ITEMS[k].name}を抜き取った`, "skill"); } } },
+  bewilder:  { name: "惑わし", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "先に動く。2巡の間、敵の単体攻撃が20%で外れる",
+    use: b => { b.confuse = Math.max(b.confuse || 0, 2); b.say("敵の目を惑わせた", "skill"); } },
+  poisonMist:{ name: "毒霧", cost: 3, val: 8, up: { val: 11 }, tgt: "none", d: v => `敵全体に毒(3巡、${v}ずつ・装甲無視)`,
+    use: (b, u, t, v) => { for (const e of b.alive(b.enemies)) { e.poison = Math.max(e.poison || 0, 3); e.poisonV = Math.max(e.poisonV || 0, v); e.poisonBy = u.name; } b.say("毒の霧が広がった", "skill"); } },
+  snare:     { name: "吊り罠", cost: 2, val: 20, up: { val: 28 }, tgt: "none", d: v => `次に動いた敵2体に${v}ずつ(巡をまたいで残る)`,
+    use: (b, u, t, v) => { b.trapN = 2; b.trapV = v; b.say("吊り罠を二つ仕掛けた"); } },
+  binding:   { name: "金縛り", cost: 7, up: { cost: 6 }, tgt: "none", heavy: 1, d: () => "次の巡、敵は誰も動けない(ボスは動けるが、行動が最後に回り威力半減)",
+    use: b => { b.freezeNext = true; b.say("見えない糸が敵を縛った", "skill"); } },
+  forestall: { name: "出鼻挫き", cost: 2, val: 16, up: { val: 22 }, tgt: "enemy", pri: 1, d: v => `先に動く。敵単体に${v}。その敵がこの巡に攻撃するつもりなら${v * 2}、行動を最後に回す`,
+    use: (b, u, t, v) => { const atk = b.intents.some(a => a.actor === t && ((a.target && a.target.side === "ally") || (a.targets && a.targets.length))); b.hit(u, t, atk ? v * 2 : v, true); if (t.hp > 0) t.suppressed = true; } },
 };
 
 // ---- キャラ固有の特性(解放キャラが持つ)。self.* はそのキャラ自身にだけ効く: dmgOut/dmgIn(倍率) / dodge(回避) / afterHit
@@ -935,14 +1055,17 @@ const TRAITS = {
 
 // ---- ロールごとの汎用スキル(セッション中に覚える候補)。各キャラは「自分のスキル + 自分のロールの候補」から覚える ----
 const ROLE_POOL = {
-  assault: ["shot", "headshot", "burst", "scatter", "double", "launcher", "ricochet", "focus", "lacerate", "markShot", "pinDown"],
-  support: ["aid", "cure", "stim", "ammo", "stimAtk", "bandage", "vestAll", "adrenaline", "drone", "morphine"],
-  tank:    ["cover", "shield", "counter", "taunt", "bash", "fortify", "vengeance", "shieldBash", "formation", "parry"],
-  recon:   ["mark", "scout", "suppress", "smoke", "flash", "trap", "disrupt", "analyze", "decoy", "spotter"],
+  assault: ["shot", "headshot", "burst", "scatter", "double", "launcher", "ricochet", "focus", "lacerate", "markShot", "pinDown", "gouge", "chainSickle", "huntEnd", "desperate", "vanguard", "anything", "goNoSen", "frenzy", "cleave"],
+  support: ["aid", "cure", "stim", "ammo", "stimAtk", "bandage", "vestAll", "adrenaline", "drone", "morphine", "poisonCoat", "alarmBell", "setAside", "compound", "ward", "prolong", "holyWater", "bloodOath", "appraise", "miracle"],
+  tank:    ["cover", "shield", "counter", "taunt", "bash", "fortify", "vengeance", "shieldBash", "formation", "parry", "endure", "thornMail", "glare", "niou", "intercept", "clench", "crush", "sacrifice", "steadfast", "bastion"],
+  recon:   ["mark", "scout", "suppress", "smoke", "flash", "trap", "disrupt", "analyze", "decoy", "spotter", "bloodScent", "eyeAll", "initiative", "stakeout", "pilfer", "bewilder", "poisonMist", "snare", "binding", "forestall"],
 };
 
 // ---- ターン終了時の題材側の処理(core の endTurn から呼ぶ): 持続治療・毒・味方の砲撃 ----
 function TURN_END(b) {
+  if (b.confuse > 0) b.confuse--;
+  for (const e of b.enemies) if (e.markHeal > 0) e.markHeal--;
+  for (const u of b.party) if (u.bastion > 0) u.bastion--;
   for (const u of b.party) if (u.spotted > 0) u.spotted--;
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(膏薬)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
@@ -1192,7 +1315,7 @@ function scaleEnemy(d0, sc) {
   return { ...d0, hp: Math.round(d0.hp * sc.hp), atk: Math.round(d0.atk * sc.atk), nade: d0.nade && Math.round(d0.nade * sc.atk), snipe: d0.snipe && Math.round(d0.snipe * sc.atk) };
 }
 // 敵や戦闘が覚えている「誰か」への参照。複製・保存のときに付け替える
-const ENEMY_REFS = ["gpT", "aimT", "batT", "rushT", "artT"];
+const ENEMY_REFS = ["gpT", "aimT", "batT", "rushT", "artT", "tauntTo"];
 const BATTLE_REFS = ["orderT", "raidT"];
 
 // 同じ squad の仲間が倒れたら激昂する(攻撃+5、グレネードの威力+4)
@@ -1823,6 +1946,8 @@ const RUN_STEPS = 8; // ステージ1〜3の地点数(この後にボス)。ス�
 const FRAG_NEED = 3; // (廃止)旧: 第四層への欠片。保存データの互換のためだけに残す
 const LAYER = ["", "第一層", "第二層", "第三層", "第四層"]; // 層の呼び名
 const BRIBE = 120;
+const OFF_ROLE_P = 0.3; // スキル獲得の候補に他ロールのスキルが混ざる確率(1つだけ)
+const ROLE_NAME = { assault: "アタッカー", support: "サポーター", tank: "タンク", recon: "リコン" };
 const SMALL_UP_P = 0.12; // 通常戦闘のあと、ごくたまにスキル強化(候補3つ)が出る確率
 const CHECKPOINT = [["argus"], ["garrison"], ["garrison", "garrison"]]; // 検問所の見張り(ステージ1〜3)
 // ステージ構成(仮)。各ステージでマップを1つ抽選し、そのマップのボスが最後に出る
@@ -2009,6 +2134,14 @@ class Run {
     const shuffled = cands.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
     for (const c of shuffled) if (out.length < N && !used.has(c.u)) { out.push(c); used.add(c.u); }
     for (const c of shuffled) if (out.length < N && !out.includes(c)) out.push(c);
+    // 他ロールのスキル: 3割で、候補の1つを他ロールのものに替える。パーティにいないロールが出やすい
+    if (out.length && this.rand() < OFF_ROLE_P) {
+      const i = Math.floor(this.rand() * out.length), u = out[i].u, have = new Set(this.members.map(m => m.cls));
+      const roles = Object.keys(ROLE_POOL).filter(r => r !== u.cls).flatMap(r => Array(have.has(r) ? 1 : 3).fill(r));
+      const r = roles.length ? roles[Math.floor(this.rand() * roles.length)] : null;
+      const ss = r ? ROLE_POOL[r].filter(s => !u.skills.includes(s) && !SKILLS[s].free) : [];
+      if (ss.length) out[i] = { u, s: ss[Math.floor(this.rand() * ss.length)], off: r };
+    }
     return out;
   }
   // ---- スキルの成長 ----
@@ -2298,7 +2431,7 @@ function saveRun(r) {
     v: SAVE_VER, seed: r.seed, rrs: r.rrs, stage: r.stage, map: r.map, stageAdvance: !!r.stageAdvance, members: r.members.map(plainUnit), items: r.items, rub: r.rub, step: r.step,
     journal: r.journal.slice(-20), phase: r.phase, nodes: r.nodes, relics: r.relics, quest: r.quest, med: r.med, apCarry: r.apCarry || 0,
     stats: r.stats, battleKind: r.battleKind, reward: r.reward, restDone: r.restDone,
-    offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s })) : null,
+    offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, off: o.off || null })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
     lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, small: r.small || null, upCands: r.upCands ? r.upCands.map(c => ({ u: c.u.id, s: c.s })) : null,
@@ -2318,7 +2451,7 @@ function loadRun(str) {
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   for (const u of r.members) if (!u.key) { const p = PARTY_ALL.find(q => q.key === u.name); if (p) { u.key = p.key; u.name = p.name; } } // 名前の置き換え前の保存
   const byId = id => r.members.find(u => u.id === id) || null;
-  r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s })) : null;
+  r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s, off: o.off || null })) : null;
   r.upCands = d.upCands ? d.upCands.map(c => ({ u: byId(c.u), s: c.s })) : null;
   r.shop = d.shop ? { ...d.shop, goods: d.shop.goods.map(g => g.u ? { ...g, u: byId(g.u) } : g) } : null;
   r.battle = null;
@@ -2372,7 +2505,7 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
 }
 
 
-if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix, ROLE_POOL, TRAITS, diffMods, TIER_NAME, autoGrow, skillMaxLv, skLv, SKILL_LV_MAX, LAYER, TRADER_NAME, textW, LOG_W };
+if (typeof module !== "undefined") module.exports = { CFG, CFG_DEFAULT, SKILLS, skillInfo, skOf, ITEMS, RELICS, STATUSES, PARTY_ALL, AIMS, ENEMIES, ENEMY_AI, ACTIONS, ENCOUNTERS, NODE, MAPS, STAGES, TRADERS, Battle, Run, Bots, Smart, simulate, simulateRun, saveRun, loadRun, saveBattle, loadBattle, spdOf, makeMember, FRAG_NEED, BRIBE, LAST_STAGE, TRUE_STAGE, artilleryOn, UNLOCKS, newMeta, metaStart, metaSync, metaTotals, isUnlocked, lockedRelics, unlockName, unlockOf, DIFFS, diffOpen, metaFix, ROLE_POOL, TRAITS, diffMods, TIER_NAME, autoGrow, skillMaxLv, skLv, SKILL_LV_MAX, LAYER, TRADER_NAME, textW, LOG_W, ROLE_NAME };
 
 </script>
 <script>
@@ -2494,7 +2627,7 @@ function unitEnemy(e) {
 function hud() {
   const h = $("hud");
   tower();
-  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.1.1 試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.2.0 試作・数値は仮</span></div>`; return; }
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `<span class="loc"><span class="lay">${LAYER[R.stage]}${R.diff && R.diff !== "silver" ? `・${dn.name}` : ""}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="gold">${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}　銀片 ${R.rub}</span>`;
   if (screen === "battle" && B) {
@@ -2726,7 +2859,7 @@ function rewardSkill() {
     return menu("スキル獲得", [statusOp(), { label: "見送る", sub: "銀片+30", go: () => { R.takeSkill(null); route(); } },
       ...(R.canUpgrade() ? [{ label: "スキルを強化", sub: "候補3つから1つ選んで1段階伸ばす", go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSkill("up", arg); route(); }, rewardSkill) }] : []),
       ...R.offer.map((o, i) => { const k = skillInfo(o.s); const full = o.u.skills.length >= SKILL_CAP;
-        return { label: `${o.u.name}: ${k.name}${full ? "(入れ替え)" : ""}`, sub: `${k.cost}AP ${k.desc}`,
+        return { label: `${o.u.name}: ${k.name}${full ? "(入れ替え)" : ""}`, sub: `${o.off ? `【${ROLE_NAME[o.off]}の技】` : ""}${k.cost}AP ${k.desc}`,
           go: () => full ? dropPick(o.u, k.name, drop => { print(`> ${o.u.name}: ${SKILLS[drop].name} を外して ${k.name} を習得`, "sys"); R.takeSkill(i, drop); route(); }, rewardSkill)
                          : (print(`> ${o.u.name} が ${k.name} を習得`, "sys"), R.takeSkill(i), route()) }; })]);
   }

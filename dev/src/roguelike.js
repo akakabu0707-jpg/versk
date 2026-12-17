@@ -14,6 +14,8 @@ const RUN_STEPS = 8; // ステージ1〜3の地点数(この後にボス)。ス�
 const FRAG_NEED = 3; // (廃止)旧: 第四層への欠片。保存データの互換のためだけに残す
 const LAYER = ["", "第一層", "第二層", "第三層", "第四層"]; // 層の呼び名
 const BRIBE = 120;
+const OFF_ROLE_P = 0.3; // スキル獲得の候補に他ロールのスキルが混ざる確率(1つだけ)
+const ROLE_NAME = { assault: "アタッカー", support: "サポーター", tank: "タンク", recon: "リコン" };
 const SMALL_UP_P = 0.12; // 通常戦闘のあと、ごくたまにスキル強化(候補3つ)が出る確率
 const CHECKPOINT = [["argus"], ["garrison"], ["garrison", "garrison"]]; // 検問所の見張り(ステージ1〜3)
 // ステージ構成(仮)。各ステージでマップを1つ抽選し、そのマップのボスが最後に出る
@@ -200,6 +202,14 @@ class Run {
     const shuffled = cands.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
     for (const c of shuffled) if (out.length < N && !used.has(c.u)) { out.push(c); used.add(c.u); }
     for (const c of shuffled) if (out.length < N && !out.includes(c)) out.push(c);
+    // 他ロールのスキル: 3割で、候補の1つを他ロールのものに替える。パーティにいないロールが出やすい
+    if (out.length && this.rand() < OFF_ROLE_P) {
+      const i = Math.floor(this.rand() * out.length), u = out[i].u, have = new Set(this.members.map(m => m.cls));
+      const roles = Object.keys(ROLE_POOL).filter(r => r !== u.cls).flatMap(r => Array(have.has(r) ? 1 : 3).fill(r));
+      const r = roles.length ? roles[Math.floor(this.rand() * roles.length)] : null;
+      const ss = r ? ROLE_POOL[r].filter(s => !u.skills.includes(s) && !SKILLS[s].free) : [];
+      if (ss.length) out[i] = { u, s: ss[Math.floor(this.rand() * ss.length)], off: r };
+    }
     return out;
   }
   // ---- スキルの成長 ----
@@ -489,7 +499,7 @@ function saveRun(r) {
     v: SAVE_VER, seed: r.seed, rrs: r.rrs, stage: r.stage, map: r.map, stageAdvance: !!r.stageAdvance, members: r.members.map(plainUnit), items: r.items, rub: r.rub, step: r.step,
     journal: r.journal.slice(-20), phase: r.phase, nodes: r.nodes, relics: r.relics, quest: r.quest, med: r.med, apCarry: r.apCarry || 0,
     stats: r.stats, battleKind: r.battleKind, reward: r.reward, restDone: r.restDone,
-    offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s })) : null,
+    offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, off: o.off || null })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
     lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, small: r.small || null, upCands: r.upCands ? r.upCands.map(c => ({ u: c.u.id, s: c.s })) : null,
@@ -509,7 +519,7 @@ function loadRun(str) {
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   for (const u of r.members) if (!u.key) { const p = PARTY_ALL.find(q => q.key === u.name); if (p) { u.key = p.key; u.name = p.name; } } // 名前の置き換え前の保存
   const byId = id => r.members.find(u => u.id === id) || null;
-  r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s })) : null;
+  r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s, off: o.off || null })) : null;
   r.upCands = d.upCands ? d.upCands.map(c => ({ u: byId(c.u), s: c.s })) : null;
   r.shop = d.shop ? { ...d.shop, goods: d.shop.goods.map(g => g.u ? { ...g, u: byId(g.u) } : g) } : null;
   r.battle = null;
