@@ -279,14 +279,14 @@ class Run {
   openTrader(who = "Galt") {
     const goods = [], it = k => goods.push({ kind: "item", item: k, price: ITEMS[k].price });
     if (who === "Galt") {
-      it("grenade"); it("grenade");
+      it("grenade"); it(this.pick(["poisonVial", "bengara", "whistle"]));
       const offer = this.skillOffer();
       for (const o of offer.slice(0, 2)) goods.push({ kind: "skill", u: o.u, s: o.s, price: 130 });
       goods.push({ kind: "upgrade", price: 90 });
     }
     if (who === "May") {
       goods.push({ kind: "heal", price: 60 });
-      it("medkit"); it("medkit"); it("tq"); it("splint");
+      it("medkit"); it("medkit"); it("tq"); it("splint"); it(this.pick(["salts", "agedWine", "thornBundle"]));
       if (CFG.healRule === "pool") goods.push({ kind: "med", price: 50 });
     }
     if (who === "Haze") {

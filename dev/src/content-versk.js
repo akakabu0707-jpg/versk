@@ -322,7 +322,28 @@ const ITEMS = {
   apRound: { name: "研ぎ石", price: 50, tgt: "ally", desc: "味方単体、このターンの与ダメージ1.4倍",
     use: (b, u, t) => { addBuff(t, 1.4); b.say(`${t.name} が刃を研いだ(×1.4)`, "skill"); },
     auto: b => { const e = b.alive(b.enemies).find(x => x.boss); return e ? b.alive(b.party).sort((x, y) => y.atk - x.atk)[0] : null; } },
+  // ---- v2.4 で追加 ----
+  poisonVial:{ name: "毒の小瓶", price: 45, tgt: "enemy", desc: "敵単体を出血させる(3ターン、8ずつ)",
+    use: (b, u, t) => { bleedE(b, t, 3, Math.round(8 * itemPow(b))); b.deb(t.id); },
+    auto: b => { const es = b.alive(b.enemies).filter(e => !(e.lacer > 0)).sort((x, y) => y.hp - x.hp); return es[0] && es[0].hp >= 60 ? es[0] : null; } },
+  bengara:   { name: "紅殻", price: 60, tgt: "none", desc: "敵全員に印(被ダメ+20%、2ターン)",
+    use: b => { for (const e of b.alive(b.enemies)) { e.mark = Math.max(e.mark || 0, 2); e.markV = Math.max(e.markV || 0, 20); } b.say("紅殻を撒いた(敵全員に印)", "skill"); },
+    auto: b => b.alive(b.enemies).length >= 3 || b.alive(b.enemies).some(e => e.boss && !(e.mark > 0)) },
+  thornBundle:{ name: "荊の束", price: 45, tgt: "ally", desc: "このターン、味方単体が単体攻撃を受けるたび、攻撃者に15ダメージ",
+    use: (b, u, t) => { t.thornIt = Math.round(15 * itemPow(b)); b.say(`${t.name} が荊を巻いた`, "skill"); b.fx({ k: "guard", id: t.id }); },
+    auto: b => { const ts = b.alive(b.party).filter(x => b.threatened(x) && x.hp > x.max * 0.5); return ts.length && b.intents.filter(a => a.actor.hp > 0 && a.target && a.target.side === "ally").length >= 2 ? ts.sort((x, y) => y.hp - x.hp)[0] : null; } },
+  agedWine:  { name: "寝かせ酒", price: 55, tgt: "none", desc: "次のターンのAP+5(上限を超えて増える)",
+    use: b => { b.bank = (b.bank || 0) + 5; b.say("寝かせ酒を開けた(次のターンAP+5)", "skill"); },
+    auto: b => b.ap >= b.apMax() - 2 && !b.bank },
+  whistle:   { name: "呼子笛", price: 50, tgt: "none", desc: "このターン、味方全員が敵より先に動く",
+    use: b => { b.whistleT = b.turn; b.say("呼子笛が鳴った", "skill"); },
+    auto: b => b.whistleT !== b.turn && b.intents.some(a => a.actor.hp > 0 && ACTIONS[a.kind] && ACTIONS[a.kind].show && ACTIONS[a.kind].show(b, a).warn >= 2) },
+  salts:     { name: "気付けの塩", price: 80, tgt: "down", desc: "倒れた味方を、最大HPの30%で起こす",
+    use: (b, u, t) => { t.hp = Math.min(t.max, Math.max(1, Math.round(t.max * 0.3 * itemPow(b)))); b.say(`${t.name} が目を覚ました(HP${t.hp})`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); },
+    auto: b => b.party.find(x => x.hp <= 0) || null },
 };
+// 消耗品の効き目(銀の匙で1.5倍)。回復は healAmt、直接ダメージは dmgOut で別に効く
+const itemPow = b => b.has && b.has("silverSpoon") ? 1.5 : 1;
 // ボット用: 1ターンに1個、条件に合う消耗品を使う
 function autoItem(b) {
   if (!b.canUseItem || !b.canUseItem() || !b.items.length) return;

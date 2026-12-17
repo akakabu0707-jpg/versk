@@ -323,7 +323,7 @@ function renderRunbar() {
   const dots = Array.from({ length: total }, (_, i) => `<i class="${i === total - 1 ? "b" : ""} ${i < R.step ? "d" : i === R.step ? "c" : ""}"></i>`).join("");
   $("runbar").innerHTML = `<span><b>ステージ${R.stage}</b> ${esc(MAPS[R.map].name)}</span><span class="steps" aria-label="進行 ${Math.min(R.step + 1, total)}/${total}">${dots}</span>
     <span class="chip">${LAYER[R.stage]}</span><span class="rub num">銀片 ${R.rub}</span>${CFG.healRule === "pool" ? `<span class="chip">医療物資 ${R.med.left}</span>` : ""}
-    <span class="inv">${R.items.length ? R.items.map(k => `<span class="chip">${esc(ITEMS[k].name)}</span>`).join("") : '<span class="chip">所持品なし</span>'}<span class="chip">${R.items.length}/${5}</span></span>
+    <span class="inv">${R.items.length ? R.items.map(k => `<span class="chip">${esc(ITEMS[k].name)}</span>`).join("") : '<span class="chip">所持品なし</span>'}<span class="chip">${R.items.length}/${itemCap(R)}</span></span>
     ${R.relics.length ? `<span class="inv">${R.relics.map(r => `<span class="chip relic" title="${esc(RELICS[r].desc)}">${esc(RELICS[r].name)}</span>`).join("")}</span>` : ""}`;
 }
 function relicList() {

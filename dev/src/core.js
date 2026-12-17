@@ -86,7 +86,7 @@ function makeMember(p, allSkills, i) {
 // ターンごとにリセットする一時状態(標準メカニクスの旗)
 const TURN_FLAGS = { cut: 0, parry: 0, guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
   counter: 0, buff: 0, staggered: false, dazed: false,
-  tookTurn: 0, endure: false, grit: 0, thorns: false, coat: false, tauntTo: null }; // v2.2: 後の先・耐え忍び・棘鎧・毒塗り・睨み
+  tookTurn: 0, thornIt: 0, endure: false, grit: 0, thorns: false, coat: false, tauntTo: null }; // v2.2: 後の先・耐え忍び・棘鎧・毒塗り・睨み
 
 class Battle {
   // enc: { name, ids:[ENEMIESのキー...] }
@@ -142,7 +142,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT", "trapN", "trapV", "confuse", "freezeNext", "bank", "carryAll", "intercept", "interceptBy", "steadfast", "allyActed", "enemyActed", "relayT", "saucerT", "stoneOn", "itemN"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT", "trapN", "trapV", "confuse", "freezeNext", "bank", "carryAll", "intercept", "interceptBy", "steadfast", "allyActed", "enemyActed", "relayT", "saucerT", "stoneOn", "itemN", "whistleT"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -245,7 +245,7 @@ class Battle {
     return 0;
   }
   order(actions) {
-    const af = actions.some(a => a.kind === "skill" && SKILLS[a.skill] && SKILLS[a.skill].allyFirst) || this.mod("allyFirst", false, { turn: this.turn }); // 早鐘・機先: 味方全員が先に動く
+    const af = actions.some(a => a.kind === "skill" && SKILLS[a.skill] && SKILLS[a.skill].allyFirst) || this.mod("allyFirst", false, { turn: this.turn }) || this.whistleT === this.turn; // 早鐘・機先: 味方全員が先に動く
     const al = a => a.actor.side === "ally" ? 1 : 0;
     return [...actions, ...this.intents]
       .map(a => ({ a, r: this.rand() }))
@@ -407,6 +407,7 @@ class Battle {
     this.on("afterHit", { src, victim, d, basic, single });
     if (traitOf(src) && traitOf(src).self && traitOf(src).self.afterHit && src.hp > 0) traitOf(src).self.afterHit(this, src, victim, d);
     if (victim.guard && single && victim.side === "ally" && src.side === "enemy" && src.hp > 0) this.on("guardedHit", { victim, src, d });
+    if (victim.thornIt && single && src.side === "enemy" && src.hp > 0 && victim.hp > 0) { this.say(`荊が ${src.name} を裂いた`, "skill"); this.hit({ name: "荊の束", side: "ally", id: "thornIt" }, src, this.mod("counterDmg", victim.thornIt), false); }
     if (victim.counter && single && src.side === "enemy" && src.hp > 0 && victim.hp > 0) {
       const c = this.mod("counterDmg", victim.counter); this.say(`${victim.name} の反撃!`, "skill"); this.hit({ name: victim.name, side: "ally", id: victim.id }, src, c, false);
     }
@@ -435,6 +436,7 @@ class Battle {
     if (!it || idx < 0 || !this.canUseItem()) return false;
     if (it.tgt === "ally" && (!target || target.hp <= 0)) return false;
     if (it.tgt === "enemy" && (!target || target.hp <= 0)) return false;
+    if (it.tgt === "down" && (!target || target.hp > 0 || target.side !== "ally")) return false;
     this.items.splice(idx, 1); this.stats.items++; this.itemN = this.itemT === this.turn ? (this.itemN || 1) + 1 : 1; this.itemT = this.turn;
     this.say(`${it.name}を使った${target ? `(${target.name})` : ""}`, "skill");
     it.use(this, { name: it.name, side: "ally", id: "item", atk: 0, bonus: 0 }, target);
@@ -584,7 +586,7 @@ function saveBattle(b) {
   const ref = u => u ? u.id : null;
   const o = {
     enemies: b.enemies.map(plainUnit), intents: b.intents.map(a => ({ ...a, actor: ref(a.actor), target: ref(a.target), targets: a.targets ? a.targets.map(ref) : undefined })),
-    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0, itemT: b.itemT || 0, x2: { itemN: b.itemN || 0, stoneOn: !!b.stoneOn, trapN: b.trapN || 0, trapV: b.trapV || 0, confuse: b.confuse || 0, freezeNext: !!b.freezeNext, bank: b.bank || 0 },
+    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0, itemT: b.itemT || 0, x2: { whistleT: b.whistleT || 0, itemN: b.itemN || 0, stoneOn: !!b.stoneOn, trapN: b.trapN || 0, trapV: b.trapV || 0, confuse: b.confuse || 0, freezeNext: !!b.freezeNext, bank: b.bank || 0 },
     apNext: b.apNext || 0, trap: b.trap || 0, taunt: ref(b.taunt),
   };
   for (const k of BATTLE_REFS) o[k] = ref(b[k]);
