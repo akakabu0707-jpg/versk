@@ -61,8 +61,13 @@ const skOf = (u, id) => { const o = skillInfo(id, skLv(u, id)); // 異国の書:
 const traitOf = u => u && u.trait && typeof TRAITS !== "undefined" ? TRAITS[u.trait] : null;
 
 // 速度: 基本値 + 状態異常の補正(STATUSES[k].spd)
-// 敵を出血させる(ターン終了時に lacerV ずつ。重ねると延長、最大6巡)
-function bleedE(b, t, turns, v) { if (!t || t.hp <= 0 || t.side !== "enemy") return; t.lacer = Math.min(6, (t.lacer || 0) + turns); t.lacerV = Math.max(t.lacerV || 0, v); b.say(`${t.name} は出血している(${t.lacer}巡)`); }
+// 敵を出血させる(ターン終了時に lacerV ずつ。重ねると延長、最大6ターン)
+function bleedE(b, t, turns, v) { if (!t || t.hp <= 0 || t.side !== "enemy") return; t.lacer = Math.min(6, (t.lacer || 0) + turns); t.lacerV = Math.max(t.lacerV || 0, v); b.say(`${t.name} は出血している(${t.lacer}ターン)`); }
+// 重ねがけ: 被ダメ減は「残る割合」を掛け合わせ、与ダメ強化は倍率を掛け合わせる(同じスキルの重ねがけも含めて、すべて乗る)
+const addCut = (u, v) => { u.cut = 1 - (1 - (u.cut || 0)) * (1 - v); };
+const addBuff = (u, v) => { u.buff = (u.buff || 1) * v; };
+const addBuffNext = (u, v) => { u.buffNext = (u.buffNext || 1) * v; };
+const addCutNext = (u, v) => { u.cutNext = 1 - (1 - (u.cutNext || 0)) * (1 - v); };
 // ログ1行の幅(全角=1、半角=0.5)。スマホ縦持ちで折り返さない上限
 const LOG_W = 21;
 const textW = s => { let w = 0; for (const c of s) w += c.charCodeAt(0) < 0x2000 || (c >= "\uff61" && c <= "\uff9f") ? 0.5 : 1; return w; };
@@ -188,8 +193,9 @@ class Battle {
     for (const u of this.party) {
       u.stunNow = !!u.stunNext; u.stunNext = false; if (u.supNext) { u.suppressed = true; u.supNext = false; }
       u.noGuard = !!u.noGuardNext; u.noGuardNext = false; u.locked = !!u.lockNext; u.lockNext = false; // ガード不能・スキル封じ(1ターン)
-      if (u.buffNext) { u.buff = Math.max(u.buff || 0, u.buffNext); u.buffNext = 0; } // 前のターンに受けた強化
-      if (u.cutNext) { u.cut = Math.max(u.cut || 0, u.cutNext); u.cutNext = 0; } // 前のターンに受けた守り(古い盾)
+      if (u.buffNext) { addBuff(u, u.buffNext); u.buffNext = 0; } // 前のターンに受けた強化
+      if (u.gritNext) { addBuff(u, u.gritNext); u.gritNext = 0; } // 耐え忍び(受けた回数で決まる。他の強化とは掛け算)
+      if (u.cutNext) { addCut(u, u.cutNext); u.cutNext = 0; } // 前のターンに受けた守り(古い盾)
     }
     for (const k of BATTLE_REFS) this[k] = null;
     this.smoke = false; this.smokeP = 0;
@@ -247,7 +253,7 @@ class Battle {
       .map(x => x.a);
   }
   resolve(actions) {
-    this.say(`${this.turn}巡目`, "head");
+    this.say(`${this.turn}ターン目`, "head");
     const q = this.order(actions);
     for (let i = 0; i < q.length; i++) {
       const a = q[i];
@@ -335,6 +341,17 @@ class Battle {
     else if (target.side === "ally" && single && this.taunt && this.taunt.hp > 0 && this.taunt !== target) {
       victim = this.taunt; rate *= 0.65; note = `(${victim.name}が引きつけた)`;
     } else if (target.side === "ally" && single && this.taunt === target) { rate *= 0.65; note = "(名乗り)"; }
+    // 肩代わり(大盾・庇う)は、倍率を数える前に受け手を決める。守りの効果は実際に受けたキャラで見る
+    const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
+    if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
+    else if (target.side === "ally" && shieldTank && shieldTank !== target) {
+      victim = shieldTank; rate *= CFG.coverRate; note = `(${victim.name}の盾!)`; cov = victim;
+    } else if (target.side === "ally" && shieldTank === target) {
+      rate *= CFG.coverRate; note = "(盾)";
+    } else if (single && target.coverBy && target.coverBy.hp > 0) {
+      victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が庇った)`; cov = victim;
+    }
+    if (cov && src.side === "enemy") this.on("covered", { victim: cov, src });
     if (src.dazed) { rate *= 0.7; note += "(目眩み)"; }
     if (src.buff) { rate *= src.buff; note += `(強化×${+src.buff.toFixed(2)})`; }
     if (src.staggered) { rate *= 0.5; note += "(よろめき)"; }
@@ -346,16 +363,6 @@ class Battle {
       for (const r of this.relics) { const f = RELICS[r] && RELICS[r].mod && RELICS[r].mod[nm]; if (!f) continue; const r0 = rate; rate = f(rate, this, ctx); if (rate !== r0) note += `(${RELICS[r].name})`; }
     }
     if (src.side === "enemy" && victim.bastion > 0) { rate *= 0.4; note += "(城壁)"; }
-    const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
-    if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
-    else if (target.side === "ally" && shieldTank && shieldTank !== target) {
-      victim = shieldTank; rate *= CFG.coverRate; note = `(${victim.name}の盾!)`; cov = victim;
-    } else if (target.side === "ally" && shieldTank === target) {
-      rate *= CFG.coverRate; note = "(盾)";
-    } else if (single && target.coverBy && target.coverBy.hp > 0) {
-      victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が庇った)`; cov = victim;
-    }
-    if (cov && src.side === "enemy") this.on("covered", { victim: cov, src });
     { const mc = src.side === "enemy" ? this.mod("enemyMiss", 0) : 0; if (mc > 0 && this.rand() < mc) { this.stats.misses++; this.say(`${src.name} の攻撃は外れた`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; } }
     if (victim.parry && single && src.side === "enemy") { victim.parry = victim.parry > 1 ? victim.parry - 1 : 0; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
     if (victim.side === "ally" && src.side === "enemy" && this.tmod(victim, "dodge", false, { src, single })) {
@@ -385,7 +392,7 @@ class Battle {
     }
     victim.hp = Math.max(0, victim.hp - d);
     if (victim.side === "ally") victim.tookTurn = (victim.tookTurn || 0) + d; // 後の先
-    if (victim.side === "ally" && victim.endure && single && src.side === "enemy") { victim.grit = Math.min(3, (victim.grit || 0) + 1); victim.buffNext = Math.max(victim.buffNext || 0, 1 + 0.25 * victim.grit); } // 耐え忍び
+    if (victim.side === "ally" && victim.endure && single && src.side === "enemy") { victim.grit = Math.min(3, (victim.grit || 0) + 1); victim.gritNext = 1 + 0.25 * victim.grit; } // 耐え忍び
     if (victim.side === "ally" && victim.thorns && src.side === "enemy" && src.hp > 0) bleedE(this, src, 2, 6); // 棘鎧
     if (victim.side === "enemy" && src.coat && victim.hp > 0) bleedE(this, victim, 2, 6); // 毒塗り
     if (victim.side === "enemy" && victim.markHeal > 0 && src.side === "ally" && src.max && src.hp > 0) { const h = this.heal(src, 4); if (h) this.fx({ k: "heal", id: src.id, hp: src.hp }); } // 見立て

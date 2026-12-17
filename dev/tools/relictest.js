@@ -16,14 +16,14 @@ const armored = E.ENCOUNTERS.findIndex(e => e.ids && e.ids.some(id => E.ENEMIES[
 const NEW = Object.keys(E.RELICS).slice(60);
 for (const r of NEW) for (let s = 1; s <= 10; s++) { try { run(mk([r], s % E.ENCOUNTERS.length, s), ["全員攻撃", "軽いスキル連打", "守り重視", "溜めて大技"][s % 4]); } catch (e) { T(r + " 例外", false, e.stack.split("\n").slice(0, 3).join(" ")); break; } }
 // 個別
-{ const b = run(mk(["rustBlade"], 0, 2)); T("錆びた刃", /出血している\(1巡\)/.test(logs(b))); }
+{ const b = run(mk(["rustBlade"], 0, 2)); T("錆びた刃", /出血している\(1ターン\)/.test(logs(b))); }
 { let hit = 0; for (let s = 1; s < 15 && !hit; s++) { const b = run(mk(["rustBlade", "bloodBowl"], s % 6, s)); if (/瀉血の器/.test(logs(b))) hit = 1; } T("瀉血の器", hit); }
 { const b = mk(["inkpot"], 0, 1); b.startTurn(); const e = b.enemies[0]; e.mark = 2; e.markV = 30; const h0 = e.hp; b.hit(b.party[0], e, 100, true); T("墨壺", h0 - e.hp === 140 || /印\+40%/.test(logs(b)), logs(b)); }
 { const b = mk(["banner"], boss, 1); b.startTurn(); T("標旗", b.enemies.some(e => e.boss && e.mark === 2 && e.markV >= 25)); }
 { const b = mk(["studGlove"], 0, 1); b.startTurn(); const u = b.party[2]; u.counter = 20; const e = b.enemies[0], h = e.hp; b.hit(e, u, 10, true); T("鉄鋲の籠手", h - e.hp >= 30, `${h - e.hp}`); }
-{ const b = mk(["oldShield"], 0, 1); b.startTurn(); const u = b.party[0]; b.act({ actor: u, kind: "guard" }); b.endTurn(); b.startTurn(); T("古い盾", u.cut === 0.15, u.cut); }
+{ const b = mk(["oldShield"], 0, 1); b.startTurn(); const u = b.party[0]; b.act({ actor: u, kind: "guard" }); b.endTurn(); b.startTurn(); T("古い盾", Math.abs(u.cut - 0.15) < 1e-9, u.cut); }
 { const b = mk(["waterJar"]); T("水瓶", b.apMax() === E.CFG.apMax + 1); }
-{ const b = mk(["swiftShoes"], 0, 1); b.startTurn(); const q = b.order(E.Bots["全員攻撃"](b)); const fi = q.findIndex(a => a.actor.side === "enemy"), la = q.map(a => a.actor.side).lastIndexOf("ally"); T("早足の靴 1巡目", la < fi); b.resolve(E.Bots["全員攻撃"](b)); b.startTurn(); T("早足の靴 2巡目は普通", !b.mod("allyFirst", false, { turn: b.turn })); }
+{ const b = mk(["swiftShoes"], 0, 1); b.startTurn(); const q = b.order(E.Bots["全員攻撃"](b)); const fi = q.findIndex(a => a.actor.side === "enemy"), la = q.map(a => a.actor.side).lastIndexOf("ally"); T("早足の靴 1ターン目", la < fi); b.resolve(E.Bots["全員攻撃"](b)); b.startTurn(); T("早足の靴 2ターン目は普通", !b.mod("allyFirst", false, { turn: b.turn })); }
 { const R = { has: r => r === "leatherBag" }; T("革の鞄", E.itemCap(R) === 6 && E.itemCap({ has: () => false }) === 5); }
 { const b = mk(["prayer"], 0, 1, { pre: m => m.forEach(u => u.hp = 50) }); b.startTurn(); T("祈りの言葉", b.party.every(u => u.hp === 55)); }
 { let g = 0; for (let s = 1; s < 12 && !g; s++) { const b = run(mk(["beastFang"], 3 + s % 5, s, { pre: m => m.forEach(u => u.hp = 60) })); if (/獣の牙/.test(logs(b))) g = 1; } T("獣の牙", g); }
@@ -46,7 +46,7 @@ for (const r of NEW) for (let s = 1; s <= 10; s++) { try { run(mk([r], s % E.ENC
 { const b = mk(["scent"], 1, 1); b.startTurn(); const [e1, e2] = b.alive(b.enemies); if (e2) { e1.mark = 2; e1.markV = 30; e1.armor = 0; b.hit(b.party[0], e1, 9999, true); T("移り香", e2.mark === 2 && e2.markV === 30, logs(b)); } else T("移り香(敵1体のみ)", false); }
 { const b = mk(["vengeBell", "studGlove"], 0, 1); b.startTurn(); const tot = () => b.enemies.reduce((s, e) => s + e.hp, 0); const h = tot(); b.hit(b.enemies[0], b.party[0], 10, true); T("報いの鐘(+籠手)", h - tot() >= 15, h - tot()); }
 { const b = mk(["firstCock"], 0, 1); b.startTurn(); b.allyActed = 0; b.by = b.party[0].id; const e = b.enemies[0]; e.armor = 0; const h = e.hp; b.hit(b.party[0], e, 100, true); b.allyActed = 1; const h2 = e.hp; b.hit(b.party[0], e, 10, true); T("一番鶏", h - h2 === 150 && h2 - e.hp === 10, `${h - h2}`); }
-{ const b = mk(["thinGloves"], 0, 1, { items: ["medkit", "medkit", "medkit"], pre: m => m.forEach(u => u.hp = 10) }); b.startTurn(); const a = b.useItemNow("medkit", b.party[0]), c = b.useItemNow("medkit", b.party[0]), d = b.useItemNow("medkit", b.party[0]); T("薄手の手袋", a && c && !d); b.resolve([]); b.startTurn(); T("薄手の手袋 次の巡", b.canUseItem()); }
+{ const b = mk(["thinGloves"], 0, 1, { items: ["medkit", "medkit", "medkit"], pre: m => m.forEach(u => u.hp = 10) }); b.startTurn(); const a = b.useItemNow("medkit", b.party[0]), c = b.useItemNow("medkit", b.party[0]), d = b.useItemNow("medkit", b.party[0]); T("薄手の手袋", a && c && !d); b.resolve([]); b.startTurn(); T("薄手の手袋 次のターン", b.canUseItem()); }
 { const b = mk([], 0, 1, { items: ["medkit", "medkit"], pre: m => m.forEach(u => u.hp = 10) }); b.startTurn(); const a = b.useItemNow("medkit", b.party[0]), c = b.useItemNow("medkit", b.party[0]); T("手袋なしは1個", a && !c); }
 { const b = mk(["threeSwords"], 0, 1, { party: ["ARGUS Assault", "VOLK Assault", "ARGUS Tank"] }); b.startTurn(); const e = b.enemies[0]; e.armor = 0; e.hp = 9999; const h = e.hp; b.hit(b.party[0], e, 100, true); const h2 = e.hp; b.hit(b.party[2], e, 100, true); T("三振りの剣", h - h2 >= 114 && h2 - e.hp === 100, `${h - h2} ${h2 - e.hp}`); }
 { const b = mk(["altarAsh"]); T("祭壇の灰", b.apMax() === E.CFG.apMax + 4 && b.apRegen() === E.CFG.apRegen - 1); }

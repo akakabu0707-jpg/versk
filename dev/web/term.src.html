@@ -312,7 +312,7 @@ function unitEnemy(e) {
 function hud() {
   const h = $("hud");
   tower();
-  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.3.0 試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.3.1 試作・数値は仮</span></div>`; return; }
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `<span class="loc"><span class="lay">${LAYER[R.stage]}${R.diff && R.diff !== "silver" ? `・${dn.name}` : ""}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="gold">${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}　銀片 ${R.rub}</span>`;
   if (screen === "battle" && B) {
@@ -364,7 +364,7 @@ function resume() {
   R = r; ageLog(); print(`再開: ${R.members.map(u => u.name).join("・")}`, "head");
   if (R.phase !== "battle") return route();
   B = R.battle; screen = "battle"; logIdx = B.log.length; disp.clear();
-  print(`${({ battle: "戦闘", elite: "強敵", boss: "ボス戦" })[R.battleKind]}の途中から(${B.turn}巡目)`, "dim");
+  print(`${({ battle: "戦闘", elite: "強敵", boss: "ボス戦" })[R.battleKind]}の途中から(${B.turn}ターン目)`, "dim");
   if (B.result) { hud(); return menu("戦闘終了", [{ label: B.result === "win" ? "戦利品へ" : "結果へ", cls: "main", go: () => { R.endBattle(); B = null; route(); } }]); }
   sel = B.party.map(u => u.hp > 0 && u.stunNow ? { actor: u, kind: "wait" } : null); pending = null; ci = nextIdx(-1);
   choose();
@@ -694,7 +694,7 @@ function choose() {
   const sn = u.skills.map(s => skOf(u, s).name);
   const list = [
     ...(prevIdx(ci) >= 0 ? [{ label: "前のキャラに戻る", go: () => { ci = prevIdx(ci); sel[ci] = null; skMenu = false; choose(); } }] : []),
-    ...(B.items.length ? [{ label: `消耗品を使う(${B.items.length})`, sub: B.canUseItem() ? `行動を使わずに使う(1巡${B.mod("itemPerTurn", 1)}個)` : "このターンはもう使った", dis: !B.canUseItem(), go: itemMenu }] : []),
+    ...(B.items.length ? [{ label: `消耗品を使う(${B.items.length})`, sub: B.canUseItem() ? `行動を使わずに使う(1ターン${B.mod("itemPerTurn", 1)}個)` : "このターンはもう使った", dis: !B.canUseItem(), go: itemMenu }] : []),
     ...(u.skills.length ? [{ label: "スキル", sub: u.locked ? "封じられていて使えない" : sn.join("・"), dis: !!u.locked, go: () => { skMenu = true; choose(); } }] : []),
     { label: "ガード", sub: u.noGuard ? "目が眩んでガードできない" : `被ダメ半減・状態異常を防ぐ${CFG.guardAp ? "・狙われたらAP+" + (B.has("mag") ? 2 : 1) : ""}`, dis: !!u.noGuard, go: () => pick({ actor: u, kind: "guard" }, "none") },
     { label: "攻撃", sub: "通常攻撃", cls: "main", go: () => pick({ actor: u, kind: "attack" }, "enemy", "攻撃") },
@@ -709,7 +709,7 @@ function itemMenu() {
     menu(`${it.name} の対象`, [{ label: "戻る", go: itemMenu }, ...pool.map(t => ({ label: `${t.name}  ${t.hp}/${t.max}`, cls: t.side === "enemy" ? "warn" : "",
       go: () => { if (B.useItemNow(k, t)) done(); } }))]);
   };
-  menu(`消耗品(1巡に${B.mod("itemPerTurn", 1)}個・行動は使わない)`, [{ label: "戻る", go: choose },
+  menu(`消耗品(1ターンに${B.mod("itemPerTurn", 1)}個・行動は使わない)`, [{ label: "戻る", go: choose },
     ...[...new Set(B.items)].map(k => ({ label: `${ITEMS[k].name}${B.items.filter(x => x === k).length > 1 ? ` ×${B.items.filter(x => x === k).length}` : ""}`, sub: ITEMS[k].desc,
       go: () => ITEMS[k].tgt === "none" ? (B.useItemNow(k) && done()) : target(k) }))]);
 }
@@ -720,13 +720,13 @@ function execute() {
   B.resolve(sel.filter(Boolean));
   playing = true; hud();
   menu("交戦中", [{ label: "早送り", keep: true, go: flush }]);
-  print(`${B.turn}巡目`, "head");
+  print(`${B.turn}ターン目`, "head");
   drainBattleLog();
   whenIdle(() => {
     playing = false; disp.clear(); actingId = null; actingAoe = false;
     if (B.result) {
       hud();
-      print(B.result === "win" ? `勝った(${B.turn}巡)` : "全滅した。", B.result === "win" ? "sys" : "warn");
+      print(B.result === "win" ? `勝った(${B.turn}ターン)` : "全滅した。", B.result === "win" ? "sys" : "warn");
       menu("戦闘終了", [{ label: B.result === "win" ? "戦利品へ" : "結果へ", cls: "main", go: () => { R.endBattle(); B = null; route(); } }]);
     } else newTurn();
   });
