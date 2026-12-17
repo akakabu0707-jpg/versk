@@ -161,12 +161,12 @@ body{font:600 16px/1.6 "Klee One","Hiragino Mincho ProN","Yu Mincho",serif;color
 .fx .crt::after{background:radial-gradient(ellipse at center,transparent 62%,rgba(0,0,0,.55) 100%);animation:none}
 .fx .crt::before{background:var(--grain,none);background-size:160px 160px;opacity:.35;mix-blend-mode:screen}
 /* 余白線 = 塔。目盛り4つが層、インクの点が今いる位置 */
-.tower{position:absolute;left:22px;top:0;bottom:0;width:1px;background:rgba(180,71,58,.38);z-index:7;pointer-events:none}
+.tower{position:absolute;left:22px;top:calc(env(safe-area-inset-top) + 18px);bottom:calc(env(safe-area-inset-bottom) + 22px);width:1px;background:linear-gradient(180deg,transparent,rgba(180,71,58,.38) 6%,rgba(180,71,58,.38) 94%,transparent);z-index:7;pointer-events:none}
 .tower i{position:absolute;left:-4px;width:9px;height:1px;background:rgba(180,71,58,.55)}
 .tower b{position:absolute;left:-4px;width:9px;height:9px;border-radius:50% 45% 55% 50%;background:var(--ink);transition:top .8s ease}
 /* 見出し */
 .hud{border:0}
-.hud .sc{padding:16px 16px 4px 34px}
+.hud .sc{padding:calc(env(safe-area-inset-top) + 26px) 18px 10px 36px}
 .hl{align-items:baseline;margin-bottom:10px;border-bottom:1px solid var(--ink3);padding-bottom:6px;flex-wrap:nowrap}
 .hl .loc{display:flex;align-items:baseline;gap:12px;min-width:0}
 .hl .lay{font-size:13px;color:var(--ink2);letter-spacing:.1em;white-space:nowrap}
@@ -216,7 +216,7 @@ body{font:600 16px/1.6 "Klee One","Hiragino Mincho ProN","Yu Mincho",serif;color
 .pop.b{--pc:var(--ink2)}
 /* 本文 = ログ。罫線入り */
 .log{font-size:15.5px}
-.log .sc{padding:6px 16px 10px 34px;line-height:30px;background-image:repeating-linear-gradient(180deg,transparent 0 29px,var(--ink3) 29px 30px);background-attachment:local;background-position:0 12px}
+.log .sc{padding:22px 18px 18px 36px;line-height:30px;background-image:repeating-linear-gradient(180deg,transparent 0 29px,var(--ink3) 29px 30px);background-attachment:local;background-position:0 12px}
 .ln{min-height:30px;white-space:pre;word-break:normal;overflow:visible}
 .ln.old{color:var(--ink2)}
 .ln.head{color:var(--ink2);font-size:13px;letter-spacing:.14em;margin-top:0}.ln.old.head{color:#6d6656}
@@ -228,7 +228,7 @@ body{font:600 16px/1.6 "Klee One","Hiragino Mincho ProN","Yu Mincho",serif;color
 .cur::after{content:none}
 /* 選択肢: 箱を使わない。右寄せの文字の列 */
 .menu{border-top:0}
-.menu .sc{padding:4px 16px 20px 34px;gap:2px}
+.menu .sc{padding:14px 18px calc(env(safe-area-inset-bottom) + 34px) 36px;gap:2px}
 .mt{font-size:13px;color:var(--ink2);margin-bottom:4px;letter-spacing:.04em}
 .tally s{display:inline-block;width:2px;height:13px;background:var(--ink);margin-left:5px;vertical-align:-1px;transform:rotate(6deg);text-decoration:none}
 .tally s.o{background:rgba(216,207,186,.16)}
@@ -252,6 +252,16 @@ body{font:600 16px/1.6 "Klee One","Hiragino Mincho ProN","Yu Mincho",serif;color
 @keyframes inkB{0%{color:var(--ink)}25%{color:#fff6e6;transform:translateX(-3px)}100%{color:var(--ink);transform:none}}
 .menu.chosen .op:not(.pressed){opacity:.25;transition:opacity .2s ease .12s}
 .keys{display:none}
+/* スクロールする所は、端でスパッと切れずにインクが薄れて消える */
+.hud.sv{-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 22px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 22px),transparent)}
+.log.sv{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 54px,#000 calc(100% - 20px),transparent);mask-image:linear-gradient(180deg,transparent 0,#000 54px,#000 calc(100% - 20px),transparent)}
+.menu.sv{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 30px);mask-image:linear-gradient(180deg,transparent 0,#000 30px)}
+.hud.more .sc::after{content:none}
+/* AP: 見出しの下に、刻み線で常に出す(使う予定の分は薄い線) */
+.apl{display:flex;align-items:center;gap:6px;margin:-4px 0 10px;font-size:12.5px;color:var(--ink2)}
+.apl .tally s{height:14px}
+.tally s.u{background:rgba(216,207,186,.42)}
+.apn{margin-left:4px;font-size:12px;color:var(--ink2)}
 /* PCのキーボード操作のときだけ、選んでいる項目に線を出す */
 @media (hover:hover) and (pointer:fine){
   .keys{display:block;color:var(--w3)}
@@ -381,12 +391,12 @@ function unitEnemy(e) {
 function hud() {
   const h = $("hud");
   tower();
-  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.0.0 試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.0.1 試作・数値は仮</span></div>`; return; }
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `<span class="loc"><span class="lay">${LAYER[R.stage]}${R.diff && R.diff !== "silver" ? `・${dn.name}` : ""}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="gold">${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}　銀片 ${R.rub}</span>`;
   if (screen === "battle" && B) {
     const free = B.ap - sel.reduce((s, a) => s + (a ? B.cost(a) : 0), 0);
-    h.innerHTML = `<div class="hl">${top}</div>
+    h.innerHTML = `<div class="hl">${top}</div><div class="apl">AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=u></s>".repeat(Math.max(0, B.ap - free))}${"<s class=o></s>".repeat(Math.max(0, B.apMax() - B.ap))}</span><span class="apn">${free}/${B.apMax()}</span></div>
       <div class="cols ${B.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${B.party.map(unitAlly).join("")}</div>
       <div><div class="colh e">敵</div>${B.enemies.map(unitEnemy).join("")}</div></div>`;
     return;
@@ -620,8 +630,8 @@ function rewardSkill() {
   menu("戦利品", [statusOp(), { label: "次へ", cls: "main", go: () => { R.takeSkill(null); route(); } }]);
 }
 function smallPick() {
-  print("戦いの中で少し成長した。1つ選ぶ。");
-  menu("成長", [statusOp(), ...R.small.map(o => o.k === "up" ? { label: "スキルを強化", sub: "候補3つから1つ選んで1段階伸ばす", dis: !R.canUpgrade(), go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSmall("up", arg); route(); }, smallPick) }
+  print("戦いの中で、何かを掴んだ気がする。");
+  menu("成長", [statusOp(), { label: "見送る", go: () => { R.takeSmall("skip"); route(); } }, ...R.small.map(o => o.k === "up" ? { label: "スキルを強化", sub: "候補3つから1つ選んで1段階伸ばす", dis: !R.canUpgrade(), go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSmall("up", arg); route(); }, smallPick) }
     : o.k === "hp" ? { label: "鍛える(最大HP+10)", sub: "1人を選んで最大HPと現在HPを+10", go: () => menu("誰を鍛える", [{ label: "戻る", go: smallPick }, ...R.members.map(u => ({ label: `${u.name}  ${u.hp}/${u.max}`, go: () => { print(`> ${u.name} の最大HP+10`, "sys"); R.takeSmall("hp", u); route(); } }))]) }
     : o.k === "item" ? { label: `${ITEMS[o.item].name}を拾う`, sub: R.items.length >= ITEM_MAX ? "所持品がいっぱい" : ITEMS[o.item].desc, dis: R.items.length >= ITEM_MAX, go: () => { print(`> ${ITEMS[o.item].name}を手に入れた`, "sys"); R.takeSmall("item"); route(); } }
     : { label: `物を漁る(銀片+${o.v})`, sub: "銀片を得る", go: () => { print(`> 銀片+${o.v}`, "sys"); R.takeSmall("cr"); route(); } })]);
@@ -764,7 +774,7 @@ function choose() {
     { label: "ガード", sub: u.noGuard ? "目が眩んでガードできない" : `被ダメ半減・状態異常を防ぐ${CFG.guardAp ? "・狙われていればAP+" + (B.has("mag") ? 2 : 1) : ""}`, dis: !!u.noGuard, go: () => pick({ actor: u, kind: "guard" }, "none") },
     { label: "攻撃", sub: "通常攻撃", cls: "main", go: () => pick({ actor: u, kind: "attack" }, "enemy", "攻撃") },
   ];
-  menu({ html: `${esc(u.name)} の行動　AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=o></s>".repeat(Math.max(0, B.apMax() - free))}</span>` }, list);
+  menu(`${u.name} の行動`, list);
 }
 // 消耗品: 行動とは別枠でその場で使う(1ターンに1個)。使ったら同じキャラの行動選択に戻る
 function itemMenu() {

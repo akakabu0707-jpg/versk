@@ -14,7 +14,7 @@ const RUN_STEPS = 8; // ステージ1〜3の地点数(この後にボス)。ス�
 const FRAG_NEED = 3; // (廃止)旧: 第四層への欠片。保存データの互換のためだけに残す
 const LAYER = ["", "第一層", "第二層", "第三層", "第四層"]; // 層の呼び名
 const BRIBE = 120;
-const SMALL_UP_P = 0.3; // 通常戦闘の成長3択に「強化」が出る確率
+const SMALL_UP_P = 0.12; // 通常戦闘のあと、ごくたまにスキル強化(候補3つ)が出る確率
 const CHECKPOINT = [["argus"], ["garrison"], ["garrison", "garrison"]]; // 検問所の見張り(ステージ1〜3)
 // ステージ構成(仮)。各ステージでマップを1つ抽選し、そのマップのボスが最後に出る
 const MAPS = {
@@ -174,7 +174,7 @@ class Run {
       this.quest = null;
     }
     this.rub += rub;
-    if (this.rand() < (kind === "elite" ? 1 : 0.5)) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < ITEM_MAX) { this.items.push(it); loot.push(ITEMS[it].name); } }
+    if (this.rand() < (kind === "elite" ? 1 : 0.4)) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < ITEM_MAX) { this.items.push(it); loot.push(ITEMS[it].name); } }
     this.reward = { rub, loot };
     if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.rollRelic(); if (r) { this.gainRelic(r); this.reward.relic = r; } }
     else { this.offer = null; if (kind === "battle") this.small = this.smallOffer(); }
@@ -235,9 +235,10 @@ class Run {
   }
   // 通常戦闘の小さな成長(3択): up=好きなスキルを1段階(50%で出る。出ないときは item=消耗品) / hp=1人の最大HP+10 / cr=クレジット
   // 「強化」は SMALL_UP_P の確率で出る(出ないときは消耗品)。成長が速くなりすぎないように
-  smallOffer() { const up = this.rand() < SMALL_UP_P; return [up ? { k: "up" } : { k: "item", item: this.pick(Object.keys(ITEMS)) }, { k: "hp" }, { k: "cr", v: 40 + Math.floor(this.rand() * 3) * 10 }]; }
+  smallOffer() { return this.rand() < SMALL_UP_P && this.canUpgrade() ? [{ k: "up" }] : null; } // 通常戦闘の報酬は銀片が基本。たまに物資、ごくたまに強化
   takeSmall(k, arg) {
-    if (k === "up") { if (!arg || !this.levelUp(arg.u, arg.s)) return false; }
+    if (k === "skip") { /* 見送る */ }
+    else if (k === "up") { if (!arg || !this.levelUp(arg.u, arg.s)) return false; }
     else if (k === "hp") { if (!arg) return false; arg.max += 10; arg.hp += 10; this.note(`${arg.name} の最大HP+10`); }
     else if (k === "item") { const o = (this.small || []).find(x => x.k === "item"); if (!o || this.items.length >= ITEM_MAX) return false; this.items.push(o.item); this.note(`${ITEMS[o.item].name}を手に入れた`); }
     else if (k === "cr") { const o = (this.small || []).find(x => x.k === "cr"); this.rub += o ? o.v : 40; }
@@ -469,7 +470,7 @@ function unlockName(u) { return u.kind === "char" ? (PARTY_ALL.find(p => p.key =
 function autoGrow(r, pref = []) {
   if (r.relicOffer) r.chooseRelic(0);
   const bestUp = () => { let best = null, bv = -1; for (const { u, s } of r.upgradeCands()) { const v = (SKILLS[s].val || 10) / Math.max(1, skOf(u, s).cost); if (v > bv) { bv = v; best = { u, s }; } } return best; };
-  if (r.small) { const b = bestUp(); if (b && r.small.some(x => x.k === "up")) return r.takeSmall("up", b); return r.takeSmall("cr"); }
+  if (r.small) { const b = bestUp(); if (b && r.small.some(x => x.k === "up")) return r.takeSmall("up", b); return r.takeSmall("skip"); }
   if (r.offer && r.offer.length) {
     const rank = o => { const k = pref.indexOf(o.s); return k < 0 ? 40 : k; };
     const free = r.offer.map((o, i) => [o, i]).filter(([o]) => o.u.skills.length < SKILL_CAP).sort((a, b) => rank(a[0]) - rank(b[0]));
