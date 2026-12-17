@@ -145,7 +145,9 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 body{font-family:"RetroPC","MS Gothic",monospace!important}
 .log{font-size:16px!important}
 .crt{border-radius:0}
-.hud .sc{padding:calc(env(safe-area-inset-top) + 24px) 18px 8px 18px}
+.hud .sc{padding:calc(env(safe-area-inset-top) + 18px) 18px 8px 18px}
+.colh{display:none}
+.hl .map{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hl .loc{min-width:0;overflow:hidden;white-space:nowrap}
 .menu .sc{padding:12px 18px calc(env(safe-area-inset-bottom) + 32px) 18px;gap:6px}
 .log .sc{padding:18px 18px 16px 18px}
 .log{font-size:16.5px}
@@ -157,8 +159,8 @@ body{font-family:"RetroPC","MS Gothic",monospace!important}
 .hud.more .sc::after{content:none}
 .hl{display:flex;justify-content:space-between;flex-wrap:nowrap;gap:8px}
 .hl .lay{margin-right:8px}
-.apl{display:flex;align-items:center;gap:6px;margin:0 0 8px}
-.tally s{display:inline-block;width:9px;height:11px;margin-right:3px;background:var(--w);text-decoration:none}
+.apl{display:flex;align-items:center;gap:4px;margin:0;white-space:nowrap;flex:none}
+.tally s{display:inline-block;width:7px;height:11px;margin-right:2px;background:var(--w);text-decoration:none}
 .tally s.u{background:var(--w2)}.tally s.o{background:none;box-shadow:inset 0 0 0 1px var(--w3)}
 .apn{margin-left:6px;color:var(--w2);font-size:13px}
 .ttl{text-align:center;padding-top:14px}
@@ -183,6 +185,10 @@ body{font-family:"RetroPC","MS Gothic",monospace!important}
 .ln.heal{color:#5cff6a}
 .u.en .n b{color:var(--r)}
 .op.pressed{transition:none}
+@media (hover:none){.op.kb:not(.main){border-color:var(--w2);box-shadow:none}.op.kb b::before{content:none}} /* スマホではキーボードの選択枠を出さない */
+.ops{width:min(92%,420px)}
+.op{min-height:46px;padding:5px 12px}
+.menu .sc{gap:4px}
 </style>
 <script>
 /*ENGINE*/
@@ -274,7 +280,7 @@ function ageLog() { for (const c of logEl.children) c.classList.add("old"); }
 $("logV").addEventListener("click", flush);
 
 // ---------- 状態 ----------
-let R = null, B = null, screen = "title", sel = [], ci = 0, pending = null, upMode = null, logIdx = 0, playing = false;
+let R = null, B = null, screen = "title", sel = [], ci = 0, pending = null, skMenu = false, upMode = null, logIdx = 0, playing = false;
 const disp = new Map(); // 演出中に表示するHP(解決結果を1行ずつ反映)
 let actingId = null, actingAoe = false; // 演出中: いま行動しているキャラと、それが全体攻撃か
 const hpOf = u => disp.has(u.id) ? disp.get(u.id) : u.hp;
@@ -306,12 +312,12 @@ function unitEnemy(e) {
 function hud() {
   const h = $("hud");
   tower();
-  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.1.0 試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.1.1 試作・数値は仮</span></div>`; return; }
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `<span class="loc"><span class="lay">${LAYER[R.stage]}${R.diff && R.diff !== "silver" ? `・${dn.name}` : ""}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="gold">${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}　銀片 ${R.rub}</span>`;
   if (screen === "battle" && B) {
     const free = B.ap - sel.reduce((s, a) => s + (a ? B.cost(a) : 0), 0);
-    h.innerHTML = `<div class="hl">${top}</div><div class="apl">AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=u></s>".repeat(Math.max(0, B.ap - free))}${"<s class=o></s>".repeat(Math.max(0, B.apMax() - B.ap))}</span><span class="apn">${free}/${B.apMax()}</span></div>
+    h.innerHTML = `<div class="hl"><span class="loc"><span class="lay">${LAYER[R.stage]}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="apl">AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=u></s>".repeat(Math.max(0, B.ap - free))}${"<s class=o></s>".repeat(Math.max(0, B.apMax() - B.ap))}</span><span class="apn">${free}/${B.apMax()}</span></span></div>
       <div class="cols ${B.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${B.party.map(unitAlly).join("")}</div>
       <div><div class="colh e">敵</div>${B.enemies.map(unitEnemy).join("")}</div></div>`;
     return;
@@ -408,7 +414,7 @@ function press(b, o) {
   if (!o.keep) flush();
   if (!PREF.fx || o.keep || matchMedia("(prefers-reduced-motion: reduce)").matches) return o.go();
   pressLock = true; b.classList.add("pressed"); $("menu").classList.add("chosen");
-  setTimeout(() => { pressLock = false; $("menu").classList.remove("chosen"); o.go(); }, 210);
+  setTimeout(() => { pressLock = false; $("menu").classList.remove("chosen"); o.go(); }, 70);
 }
 $("menu").addEventListener("click", e => {
   const b = e.target.closest(".op"); if (!b || b.disabled) return;
@@ -679,14 +685,18 @@ function choose() {
     if (pool.length === 1) return setAct({ ...base, target: pool[0] });
     pending = { base, need, label }; choose();
   };
-  const list = [
-    ...(prevIdx(ci) >= 0 ? [{ label: "前のキャラに戻る", go: () => { ci = prevIdx(ci); sel[ci] = null; choose(); } }] : []),
-    ...(B.items.length ? [{ label: `消耗品を使う(${B.items.length})`, sub: B.canUseItem() ? "行動を使わずにその場で使う。1ターンに1個まで" : "このターンはもう使った", dis: !B.canUseItem(), go: itemMenu }] : []),
+  if (skMenu) return menu(`${u.name} のスキル`, [{ label: "戻る", go: () => { skMenu = false; choose(); } },
     ...u.skills.filter(s => SKILLS[s].free).map(s => { const k = skOf(u, s); return { label: `${k.name} [${k.cost}AP]`, sub: u.locked ? "封じられていて使えない" : u.freeT === B.turn ? "このターンはもう使った" : k.desc, dis: !B.canFree(u, s) || k.cost > free,
-      go: () => { if (B.useFree(u, s)) { drainBattleLog(); hud(); persist(); choose(); } } }; }),
+      go: () => { if (B.useFree(u, s)) { skMenu = false; drainBattleLog(); hud(); persist(); choose(); } } }; }),
     ...u.skills.filter(s => !SKILLS[s].free).map(s => { const k = skOf(u, s); return { label: `${k.name} [${k.cost}AP]`, sub: u.locked ? "封じられていて使えない" : SKILLS[s].tgt === "down" && !B.party.some(x => x.hp <= 0) ? "倒れた味方がいない" : k.desc + (k.pri ? "(先に動く)" : ""), dis: k.cost > free || !!u.locked || (SKILLS[s].tgt === "down" && !B.party.some(x => x.hp <= 0)),
       go: () => pick({ actor: u, kind: "skill", skill: s }, SKILLS[s].tgt, k.name) }; }),
-    { label: "ガード", sub: u.noGuard ? "目が眩んでガードできない" : `被ダメ半減・状態異常を防ぐ${CFG.guardAp ? "・狙われていればAP+" + (B.has("mag") ? 2 : 1) : ""}`, dis: !!u.noGuard, go: () => pick({ actor: u, kind: "guard" }, "none") },
+  ]);
+  const sn = u.skills.map(s => skOf(u, s).name);
+  const list = [
+    ...(prevIdx(ci) >= 0 ? [{ label: "前のキャラに戻る", go: () => { ci = prevIdx(ci); sel[ci] = null; skMenu = false; choose(); } }] : []),
+    ...(B.items.length ? [{ label: `消耗品を使う(${B.items.length})`, sub: B.canUseItem() ? "行動を使わずに使う(1ターン1個)" : "このターンはもう使った", dis: !B.canUseItem(), go: itemMenu }] : []),
+    ...(u.skills.length ? [{ label: "スキル", sub: u.locked ? "封じられていて使えない" : sn.join("・"), dis: !!u.locked, go: () => { skMenu = true; choose(); } }] : []),
+    { label: "ガード", sub: u.noGuard ? "目が眩んでガードできない" : `被ダメ半減・状態異常を防ぐ${CFG.guardAp ? "・狙われたらAP+" + (B.has("mag") ? 2 : 1) : ""}`, dis: !!u.noGuard, go: () => pick({ actor: u, kind: "guard" }, "none") },
     { label: "攻撃", sub: "通常攻撃", cls: "main", go: () => pick({ actor: u, kind: "attack" }, "enemy", "攻撃") },
   ];
   menu(`${u.name} の行動`, list);
@@ -703,7 +713,7 @@ function itemMenu() {
     ...[...new Set(B.items)].map(k => ({ label: `${ITEMS[k].name}${B.items.filter(x => x === k).length > 1 ? ` ×${B.items.filter(x => x === k).length}` : ""}`, sub: ITEMS[k].desc,
       go: () => ITEMS[k].tgt === "none" ? (B.useItemNow(k) && done()) : target(k) }))]);
 }
-function setAct(a) { sel[ci] = a; pending = null; ci = nextIdx(ci); choose(); }
+function setAct(a) { sel[ci] = a; pending = null; skMenu = false; ci = nextIdx(ci); choose(); }
 function execute() {
   flush(); ageLog();
   for (const u of [...B.party, ...B.enemies]) disp.set(u.id, u.hp); // 解決前のHPから1行ずつ反映
