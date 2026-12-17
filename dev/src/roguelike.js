@@ -393,7 +393,7 @@ const UNLOCKS = [
   U("ven2", "char", "Doktor Ven", "院長モルガを通算10回倒す", 10, t => t.bossKills.lakeside || 0),
   U("obsop2", "char", "OBS Operator", "玉座の衛士を通算60体倒す", 60, t => t.obsKills),
   U("vorne2", "char", "Commander Vorne", "頂のアウレルを通算10回倒す", 10, t => t.bossKills.exodus || 0),
-  U("sable", "char", "Sable", "苦行で頂にたどり着く", 1, t => t.trueBy.gold ? 1 : 0),
+  U("sable", "char", "Sable", "贖罪で頂にたどり着く", 1, t => t.trueBy.gold ? 1 : 0),
   U("dogtag", "relic", "dogtag", "強敵を通算5回倒す", 5, t => t.elites),
   U("wallet", "relic", "wallet", "通算3回出撃する", 3, t => t.runs),
   U("holo", "relic", "holo", "一度、頂にたどり着く", 1, t => t.clears),
@@ -404,7 +404,7 @@ const UNLOCKS = [
   U("adrenal", "relic", "adrenal", "第三層のボスを通算5回倒す", 5, t => t.s3Kills),
   U("goggles", "relic", "goggles", "玉座の衛士を通算20体倒す", 20, t => t.obsKills),
   U("ceramic", "relic", "ceramic", "頂に通算4回たどり着く", 4, t => t.clears),
-  U("surgeon", "relic", "surgeon", "苦行で頂にたどり着く", 1, t => t.clearBy.gold ? 1 : 0),
+  U("surgeon", "relic", "surgeon", "贖罪で頂にたどり着く", 1, t => t.clearBy.gold ? 1 : 0),
 ];
 const META_VER = 1;
 // 難易度(名前は仮。シルバーが現在の内容。ゴールド以降は未実装で、解放条件だけ決めてある)
@@ -413,10 +413,10 @@ const META_VER = 1;
 //       price=トレーダー価格の倍率, eliteExtra=このステージ以降、強敵戦に1体追加
 const DIFFS = [
   { id: "silver", name: "巡礼", desc: "標準の難易度", ready: true, mods: {} },
-  { id: "gold", name: "苦行", desc: "敵が強くなる(HP+3〜9%・攻撃+2〜6%、ボスも。第一層は控えめで、第三層が最も厳しい)、戦闘後の回復15%→10%、層を越えたときの回復50%→35%、行商人の価格+25%", need: "silver", ready: true,
+  { id: "gold", name: "贖罪", desc: "敵が強くなる(HP+3〜9%・攻撃+2〜6%、ボスも。第一層は控えめで、第三層が最も厳しい)、戦闘後の回復15%→10%、層を越えたときの回復50%→35%、行商人の価格+25%", need: "silver", ready: true,
     // hp/atk/bossHp/bossAtk は配列ならステージごとの値(1〜4)。序盤は控えめ、後半ほど厳しく
     mods: { hp: [1.03, 1.06, 1.09, 1.05], atk: [1.02, 1.04, 1.06, 1.03], bossHp: [1.03, 1.06, 1.09, 1.05], bossAtk: [1.02, 1.04, 1.06, 1.03], heal: 2 / 3, stageHeal: 0.35, price: 1.25 } },
-  { id: "diamond", name: "殉教", desc: "さらに上の段階(準備中)", need: "gold", ready: false, mods: {} },
+  { id: "diamond", name: "断罪", desc: "さらに上の段階(準備中)", need: "gold", ready: false, mods: {} },
 ];
 const diffMods = id => (DIFFS.find(d => d.id === id) || DIFFS[0]).mods;
 function diffOpen(m, id) { const d = DIFFS.find(x => x.id === id); return !d.need || !!(m.trueBy && m.trueBy[d.need]); }
