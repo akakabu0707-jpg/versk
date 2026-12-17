@@ -190,7 +190,7 @@ const SKILLS = {
   setAside:  { name: "取り置き", cost: 1, up: { cost: 0 }, tgt: "none", d: () => "このターン残ったAPを、次のターンへ上限を超えて持ち越す",
     use: b => { b.carryAll = true; b.say("残りのAPを取り置く", "skill"); } },
   compound:  { name: "調合", cost: 3, up: { cost: 2 }, tgt: "none", d: () => "薬草を1つ作る(物資の上限まで)",
-    use: b => { if (b.items.length >= ITEM_MAX) { b.say("物資がいっぱいで作れない", "miss"); return; } b.items.push("medkit"); b.say("薬草を1つ調合した", "heal"); } },
+    use: b => { if (b.items.length >= itemCap(b)) { b.say("物資がいっぱいで作れない", "miss"); return; } b.items.push("medkit"); b.say("薬草を1つ調合した", "heal"); } },
   ward:      { name: "加護", cost: 2, up: { cost: 1 }, tgt: "ally", pri: 1, d: () => "先に動く。このターン、味方単体が最初に受ける単体攻撃を無効にする",
     use: (b, u, t) => { t.parry = Math.max(t.parry || 0, 1); b.say(`${t.name} に加護を与えた`, "skill"); b.fx({ k: "guard", id: t.id }); } },
   prolong:   { name: "延命", cost: 3, val: 10, up: { cost: 2 }, tgt: "ally", d: () => "味方単体のHPを最大の半分まで戻す(半分以上なら+10)",
@@ -237,7 +237,7 @@ const SKILLS = {
   stakeout:  { name: "張り込み", cost: 0, val: 2, up: { val: 3 }, tgt: "none", d: v => `このキャラは何もしない。次のターンのAP+${v}、敵の動きが見える`,
     use: (b, u, t, v) => { b.apNext = (b.apNext || 0) + v; b.scoutLeft = Math.max(b.scoutLeft || 0, 1); b.say(`${u.name} は息を潜めた(次AP+${v})`); } },
   pilfer:    { name: "抜き取り", cost: 2, val: 10, up: { val: 14 }, tgt: "enemy", d: v => `敵単体に${v}。半々で消耗品を1つ奪う`,
-    use: (b, u, t, v) => { b.hit(u, t, v, true); if (b.rand() < 0.5 && b.items.length < ITEM_MAX) { const k = b.pick(Object.keys(ITEMS)); b.items.push(k); b.say(`${ITEMS[k].name}を抜き取った`, "skill"); } } },
+    use: (b, u, t, v) => { b.hit(u, t, v, true); if (b.rand() < 0.5 && b.items.length < itemCap(b)) { const k = b.pick(Object.keys(ITEMS)); b.items.push(k); b.say(`${ITEMS[k].name}を抜き取った`, "skill"); } } },
   bewilder:  { name: "惑わし", cost: 2, up: { cost: 1 }, tgt: "none", pri: 1, d: () => "先に動く。2巡の間、敵の単体攻撃が20%で外れる",
     use: b => { b.confuse = Math.max(b.confuse || 0, 2); b.say("敵の目を惑わせた", "skill"); } },
   poisonMist:{ name: "毒霧", cost: 3, val: 8, up: { val: 11 }, tgt: "none", d: v => `敵全体に毒(3巡、${v}ずつ・装甲無視)`,
@@ -282,7 +282,7 @@ function TURN_END(b) {
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(膏薬)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
     const dm = b.has("anticoag") ? 1.5 : 1;
-    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, Math.round(e.lacerV * dm), false, false, false, { noArmor: true }); if (e.hp <= 0) continue; }
+    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, Math.round(e.lacerV * dm) + (b.has("bloodCloth") ? 3 : 0), false, false, false, { noArmor: true }); if (b.has("openWound")) e.lacerV += 2; if (e.hp <= 0) continue; }
     if (e.poison > 0) { e.poison--; b.hit({ name: "毒", side: "ally", id: "poison" }, e, Math.round(e.poisonV * dm), false, false, false, { noArmor: true }); }
     if (e.shellIn > 0 && e.hp > 0) { e.shellIn--; if (e.shellIn === 0) { b.say(`${e.shellBy} の狼煙に、石が降った!`, "skill"); b.fx({ k: "shake" }); b.hit({ name: "投石", side: "ally", id: "shell" }, e, e.shellV, false, false, false, { noArmor: true }); } }
   }
@@ -330,6 +330,7 @@ function autoItem(b) {
     if (b.useItemNow(k, t === true ? null : t)) return; }
 }
 const ITEM_MAX = 5;
+const itemCap = o => ITEM_MAX + (o && o.has && o.has("leatherBag") ? 1 : 0); // 革の鞄
 const FLEE_PENALTY = 30; // 逃げられた敵1体あたりの報酬減(銀片)
 
 // ---- レリック ----
@@ -371,7 +372,7 @@ const RELICS = {
     on: { afterPlan: b => { if (b.turn !== 1) return; const t = b.alive(b.party).sort((x, y) => x.hp / x.max - y.hp / y.max)[0]; if (t && t.hp < t.max) { const h = b.heal(t, 10, true); if (h) { b.say(`薬籠: ${t.name} のHP+${h}`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); } } } } },
   tracer:    { name: "赤い紐", desc: "印の付いた敵への与ダメージ+10%", mod: { dmgOut: (v, b, c) => c.victim.mark > 0 ? v * 1.1 : v } },
   barbed:    { name: "棘の盾", desc: "ガード中に単体攻撃を受けると、攻撃してきた敵に8ダメージ",
-    on: { guardedHit: (b, c) => { b.say("棘の盾!", "skill"); b.hit({ name: "棘の盾", side: "ally", id: "barbed" }, c.src, 8, false); } } },
+    on: { guardedHit: (b, c) => { b.say("棘の盾!", "skill"); b.hit({ name: "棘の盾", side: "ally", id: "barbed" }, c.src, b.mod("counterDmg", 8), false); } } },
   canteen:   { name: "水筒", desc: "戦闘勝利後の回復+5%" },
   coins:     { name: "小銭入れ", desc: "戦闘で得る銀片+15" },
   bandRoll:  { name: "包帯の束", desc: "スキルによる回復量+5", mod: { healAmt: (v, b, c) => c.fromItem ? v : v + 5 } },
@@ -422,6 +423,69 @@ const RELICS = {
     on: { resistStatus: () => true }, mod: { healAmt: (v, b, c) => c.fromItem ? v : v * 0.75 } },
   blackbox:  { name: "黒い写本", desc: "スキルを覚えるたび、ランダムなスキル1つも強化される、ただしAP最大値-1", mod: { apMax: v => v - 1 } },
   contract:  { name: "血判状", desc: "戦闘で得る銀片2倍、ただし行商人の価格+50%" },
+  // ---- v2.3 で追加(40個) ----
+  // よく出る
+  rustBlade:  { name: "錆びた刃", desc: "通常攻撃が当たった敵を出血させる(1巡、5ダメージ)",
+    on: { afterHit: (b, c) => { if (c.basic && c.src.side === "ally" && c.src.max && c.victim.side === "enemy" && c.victim.hp > 0) bleedE(b, c.victim, 1, 5); } } },
+  bloodBowl:  { name: "瀉血の器", desc: "出血している敵が倒れると、味方全員のHP+5",
+    on: { enemyDown: (b, c) => { if (!(c.victim.lacer > 0 || (c.src && c.src.id === "lacer"))) return; for (const u of b.alive(b.party)) { const h = b.heal(u, 5, true); if (h) b.fx({ k: "heal", id: u.id, hp: u.hp }); } b.say("瀉血の器: 全員のHP+5", "heal"); } } },
+  inkpot:     { name: "墨壺", desc: "印の効果+10%", mod: { markV: v => v + 10 } },
+  banner:     { name: "標旗", desc: "ボス戦の開始時、ボスに印(被ダメ+25%、2巡)",
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const e of b.alive(b.enemies)) if (e.boss) { e.mark = Math.max(e.mark || 0, 2); e.markV = Math.max(e.markV || 0, 25); b.say(`標旗: ${e.name} に印`, "skill"); } } } },
+  studGlove:  { name: "鉄鋲の籠手", desc: "反撃(返し刃・棘の盾・報いの鐘)のダメージ+10", mod: { counterDmg: v => v + 10 } },
+  oldShield:  { name: "古い盾", desc: "ガードしたキャラは、次の巡の被ダメ-15%", on: { afterGuard: (b, u) => { u.cutNext = Math.max(u.cutNext || 0, 0.15); } } },
+  waterJar:   { name: "水瓶", desc: "AP最大値+1", mod: { apMax: v => v + 1 } },
+  swiftShoes: { name: "早足の靴", desc: "1巡目は、味方全員が敵より先に動く", mod: { allyFirst: (v, b, c) => v || c.turn === 1 } },
+  leatherBag: { name: "革の鞄", desc: "消耗品を持てる数+1" },
+  wornPurse:  { name: "擦り切れた財布", desc: "行商人の消耗品が30%安くなる" },
+  prayer:     { name: "祈りの言葉", desc: "戦闘開始時、全員のHP+5",
+    on: { afterPlan: b => { if (b.turn !== 1) return; let n = 0; for (const u of b.alive(b.party)) { const h = b.heal(u, 5, true); if (h) { n++; b.fx({ k: "heal", id: u.id, hp: u.hp }); } } if (n) b.say("祈りの言葉: 全員のHP+5", "heal"); } } },
+  beastFang:  { name: "獣の牙", desc: "敵を倒した味方のHP+3",
+    on: { enemyDown: (b, c) => { const u = c.src; if (u && u.side === "ally" && u.max && u.hp > 0) { const h = b.heal(u, 3, true); if (h) { b.say(`獣の牙: ${u.name} のHP+${h}`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } } } } },
+  lamp:       { name: "灯明", desc: "敵の動きがすべて見えている巡は、与ダメ+10%", mod: { dmgOut: (v, b, c) => b.reveal && c.src.side === "ally" && c.src.max ? v * 1.1 : v } },
+  foundCoin:  { name: "拾った銀貨", desc: "戦闘で得る銀片+10%" },
+  // ときどき出る
+  bloodPool:  { name: "血溜まり", desc: "出血している敵への与ダメ+20%", mod: { dmgOut: (v, b, c) => c.src.max && c.victim.lacer > 0 ? v * 1.2 : v } },
+  bloodCloth: { name: "血染めの布", desc: "敵の出血ダメージ+3" },
+  huntMark:   { name: "狩人の目印", desc: "付けた印が1巡長く続く",
+    mod: { markDec: (v, b, c) => { if (c.e.markX) return v; c.e.markX = 1; return 0; } } },
+  saucer:     { name: "受け皿", desc: "庇う・盾・城壁で攻撃を肩代わりすると、AP+1(1巡に1回)",
+    on: { covered: b => { if (b.saucerT === b.turn) return; b.saucerT = b.turn; if (b.ap < b.apMax()) { b.ap++; b.say("受け皿: AP+1", "skill"); } } } },
+  patchMail:  { name: "継ぎ当ての鎧", desc: "タンクの最大HP+30" },
+  leadWeight: { name: "鉛の重り", desc: "5AP以上のスキルの与ダメ+30%", mod: { dmgOut: (v, b, c) => b.curSkill && b.curSkill.cost >= 5 && c.src.max ? v * 1.3 : v } },
+  chargeStone:{ name: "溜め石", desc: "巡の始めにAPが5以上あれば、その巡の最初のスキルの与ダメ+30%",
+    on: { afterPlan: b => { b.stoneOn = b.ap >= 5; }, afterSkill: b => { b.stoneOn = false; } },
+    mod: { dmgOut: (v, b, c) => b.stoneOn && b.curSkill && c.src.max ? v * 1.3 : v } },
+  hawkFeather:{ name: "鷹の羽", desc: "【先制】のスキルの与ダメ+25%", mod: { dmgOut: (v, b, c) => b.curSkill && b.curSkill.pri > 0 && c.src.max ? v * 1.25 : v } },
+  shadowCloak:{ name: "影の外套", desc: "敵より先に動いた味方は、その巡の被ダメ-20%",
+    on: { allyEarly: (b, u) => { u.earlyT = b.turn; } }, mod: { dmgIn: (v, b, c) => c.victim.earlyT === b.turn ? v * 0.8 : v } },
+  silverSpoon:{ name: "銀の匙", desc: "消耗品の回復量とダメージ+50%",
+    mod: { healAmt: (v, b, c) => c.fromItem ? v * 1.5 : v, dmgOut: (v, b, c) => c.src.id === "item" ? v * 1.5 : v } },
+  foreignBook:{ name: "異国の書", desc: "他ロールのスキルのAP-1(最低1)" },
+  motley:     { name: "寄せ集めの旗", desc: "3つ以上のロールがそろっていると、全員の被ダメ-8%",
+    mod: { dmgIn: (v, b) => new Set(b.alive(b.party).map(u => u.cls)).size >= 3 ? v * 0.92 : v } },
+  ironWedge:  { name: "鉄の楔", desc: "通常攻撃で削る装甲+5", mod: { armorRed: v => v + 5 } },
+  shroud:     { name: "死に装束", desc: "HPが25%以下の味方は、被ダメ-30%", mod: { dmgIn: (v, b, c) => c.victim.max && c.victim.hp <= c.victim.max * 0.25 ? v * 0.7 : v } },
+  // まれに出る
+  openWound:  { name: "開いた傷口", desc: "敵の出血は、巡を重ねるごとに2ずつ強くなる" },
+  scent:      { name: "移り香", desc: "印の付いた敵を倒すと、別の敵1体に同じ印が移る",
+    on: { enemyDown: (b, c) => { const v = c.victim; if (!(v.mark > 0)) return; const es = b.alive(b.enemies).filter(e => !(e.mark >= v.mark && e.markV >= v.markV)); if (!es.length) return; const e = b.pick(es); e.mark = v.mark; e.markV = Math.max(e.markV || 0, v.markV); b.say(`移り香: ${e.name} に印が移った`, "skill"); } } },
+  vengeBell:  { name: "報いの鐘", desc: "味方が単体攻撃を受けるたび、ランダムな敵に5ダメージ",
+    on: { afterHit: (b, c) => { if (!(c.single && c.victim.side === "ally" && c.src.side === "enemy")) return; const es = b.alive(b.enemies); if (!es.length || b.result) return; b.hit({ name: "報いの鐘", side: "ally", id: "vengeBell" }, b.pick(es), b.mod("counterDmg", 5), false); } } },
+  firstCock:  { name: "一番鶏", desc: "各巡で最初に動いた味方の与ダメ×1.5", mod: { dmgOut: (v, b, c) => b.allyActed === 0 && b.by === c.src.id && c.src.max ? v * 1.5 : v } },
+  alchemyPot: { name: "錬金の釜", desc: "戦闘に勝つたび、消耗品を1つ得る" },
+  thinGloves: { name: "薄手の手袋", desc: "消耗品を1巡に2個まで使える", mod: { itemPerTurn: v => Math.max(v, 2) } },
+  threeSwords:{ name: "三振りの剣", desc: "アタッカーが2人以上いると、アタッカーの与ダメ+15%",
+    mod: { dmgOut: (v, b, c) => c.src.cls === "assault" && b.alive(b.party).filter(u => u.cls === "assault").length >= 2 ? v * 1.15 : v } },
+  twinBells:  { name: "双子の鈴", desc: "スキル強化の候補が4つになる" },
+  // ボス撃破の報酬
+  altarAsh:   { name: "祭壇の灰", desc: "AP最大値+4、ただし毎巡のAP回復-1", mod: { apMax: v => v + 4, apRegen: v => v - 1 } },
+  cursedRing: { name: "呪われた指輪", desc: "味方の与ダメ+25%、ただし戦闘開始時に全員のHP-5",
+    mod: { dmgOut: (v, b, c) => c.src.side === "ally" && c.src.max ? v * 1.25 : v },
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const u of b.alive(b.party)) { u.hp = Math.max(1, u.hp - 5); b.fx({ k: "hit", id: u.id, d: 5, hp: u.hp }); } b.say("呪われた指輪: 全員のHP-5", "hurt"); } } },
+  emptyCrown: { name: "空の王冠", desc: "ボスへの与ダメ+40%、ただし全員の最大HP-20", mod: { dmgOut: (v, b, c) => c.victim.boss && c.src.side === "ally" ? v * 1.4 : v } },
+  ashIncense: { name: "灰の香", desc: "戦闘開始時、敵全員を出血させる(3巡)、ただし味方全員も出血する",
+    on: { afterPlan: b => { if (b.turn !== 1) return; b.say("灰の香が立ちこめた", "skill"); for (const e of b.alive(b.enemies)) bleedE(b, e, 3, 7); for (const u of b.alive(b.party)) b.inflict(u, "bleed"); } } },
 };
 // レア度: c=よく出る / u=ときどき / r=まれ / b=ボス撃破の報酬(3択)
 const RELIC_TIER = {
@@ -431,6 +495,10 @@ const RELIC_TIER = {
   anticoag: "u", hunter: "u", ram: "u", scope2: "u", medbag: "u", spotDrone: "u", riposte: "u", thrift: "u", executioner: "u", demo: "u", fieldManual: "u", bug: "u",
   surgeon: "r", deadshot: "r", autoload: "r", linkRadio: "r", phoenix: "r", kevlar: "r", warmap: "r",
   rig: "b", hooch: "b", armor: "b", handload: "b", combatDrug: "b", hmgMount: "b", serum: "b", blackbox: "b", contract: "b",
+  rustBlade: "c", bloodBowl: "c", inkpot: "c", banner: "c", studGlove: "c", oldShield: "c", waterJar: "c", swiftShoes: "c", leatherBag: "c", wornPurse: "c", prayer: "c", beastFang: "c", lamp: "c", foundCoin: "c",
+  bloodPool: "u", bloodCloth: "u", huntMark: "u", saucer: "u", patchMail: "u", leadWeight: "u", chargeStone: "u", hawkFeather: "u", shadowCloak: "u", silverSpoon: "u", foreignBook: "u", motley: "u", ironWedge: "u", shroud: "u",
+  openWound: "r", scent: "r", vengeBell: "r", firstCock: "r", alchemyPot: "r", thinGloves: "r", threeSwords: "r", twinBells: "r",
+  altarAsh: "b", cursedRing: "b", emptyCrown: "b", ashIncense: "b",
 };
 for (const k in RELICS) RELICS[k].tier = RELIC_TIER[k] || "c";
 const TIER_NAME = { c: "よく出る", u: "ときどき", r: "まれ", b: "ボス報酬" };

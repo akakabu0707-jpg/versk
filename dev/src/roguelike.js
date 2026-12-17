@@ -97,6 +97,9 @@ class Run {
     this.relics.push(r); this.note(`レリック「${RELICS[r].name}」を入手`);
     if (r === "armor") for (const u of this.members) { u.max += 25; u.hp += 25; u.spd -= 2; }
     if (r === "kevlar") for (const u of this.members) { u.max += 15; u.hp += 15; }
+    if (r === "patchMail") for (const u of this.members) if (u.cls === "tank") { u.max += 30; u.hp += 30; }
+    if (r === "emptyCrown") for (const u of this.members) { u.max = Math.max(1, u.max - 20); u.hp = Math.max(1, Math.min(u.hp, u.max)); }
+    if (r === "foreignBook") for (const u of this.members) u.foreign = true;
   }
   pick(arr) { return arr[Math.floor(this.rand() * arr.length)]; }
   note(t) { this.journal.push(t); }
@@ -166,6 +169,7 @@ class Run {
     const sl = b.enemies.filter(e => e.loot && e.hp <= 0 && !e.escaped).reduce((x, e) => x + e.loot, 0); // 密輸人などを倒した分
     if (sl) { rub += sl; }
     if (this.has("lootbag")) rub = Math.round(rub * 1.3);
+    if (this.has("foundCoin")) rub = Math.round(rub * 1.1);
     if (this.has("coins")) rub += 15;
     if (this.has("contract")) rub *= 2;
     const loot = [];
@@ -176,7 +180,8 @@ class Run {
       this.quest = null;
     }
     this.rub += rub;
-    if (this.rand() < (kind === "elite" ? 1 : 0.4)) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < ITEM_MAX) { this.items.push(it); loot.push(ITEMS[it].name); } }
+    if (this.rand() < (kind === "elite" ? 1 : 0.4)) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < itemCap(this)) { this.items.push(it); loot.push(ITEMS[it].name); } }
+    if (this.has("alchemyPot")) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < itemCap(this)) { this.items.push(it); loot.push(`${ITEMS[it].name}(錬金の釜)`); } }
     this.reward = { rub, loot };
     if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.rollRelic(); if (r) { this.gainRelic(r); this.reward.relic = r; } }
     else { this.offer = null; if (kind === "battle") this.small = this.smallOffer(); }
@@ -220,7 +225,7 @@ class Run {
   upgradeCands() {
     if (this.upCands && this.upCands.every(c => this.canLevel(c.u, c.s))) return this.upCands;
     const all = []; for (const u of this.members) for (const s of u.skills) if (this.canLevel(u, s)) all.push({ u, s });
-    this.upCands = all.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 3);
+    this.upCands = all.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, this.has("twinBells") ? 4 : 3);
     return this.upCands;
   }
   levelUp(u, s, why = "") { if (!this.canLevel(u, s)) return false; this.upCands = null; u.up.push(s); this.stats.upgrades++; this.note(`${why}${u.name} の ${skillInfo(s, skLv(u, s)).name} に強化`); return true; }
@@ -250,7 +255,7 @@ class Run {
     if (k === "skip") { /* 見送る */ }
     else if (k === "up") { if (!arg || !this.levelUp(arg.u, arg.s)) return false; }
     else if (k === "hp") { if (!arg) return false; arg.max += 10; arg.hp += 10; this.note(`${arg.name} の最大HP+10`); }
-    else if (k === "item") { const o = (this.small || []).find(x => x.k === "item"); if (!o || this.items.length >= ITEM_MAX) return false; this.items.push(o.item); this.note(`${ITEMS[o.item].name}を手に入れた`); }
+    else if (k === "item") { const o = (this.small || []).find(x => x.k === "item"); if (!o || this.items.length >= itemCap(this)) return false; this.items.push(o.item); this.note(`${ITEMS[o.item].name}を手に入れた`); }
     else if (k === "cr") { const o = (this.small || []).find(x => x.k === "cr"); this.rub += o ? o.v : 40; }
     this.small = null; this.offer = null; this.next(); return true;
   }
@@ -292,12 +297,13 @@ class Run {
     }
     const pm = (this.has("wallet") ? 0.75 : 1) * (this.has("contract") ? 1.5 : 1) * (diffMods(this.diff).price || 1);
     if (pm !== 1) for (const g of goods) g.price = Math.round(g.price * pm);
+    if (this.has("wornPurse")) for (const g of goods) if (g.kind === "item") g.price = Math.round(g.price * 0.7);
     this.shop = { who, goods }; this.phase = "trader";
   }
   buy(i, arg) {
     const g = this.shop.goods[i];
     if (!g || g.sold || this.rub < g.price) return false;
-    if (g.kind === "item") { if (this.items.length >= ITEM_MAX) return false; this.items.push(g.item); }
+    if (g.kind === "item") { if (this.items.length >= itemCap(this)) return false; this.items.push(g.item); }
     if (g.kind === "skill") { if (!this.learn(g.u, g.s, arg)) return false; }
     if (g.kind === "upgrade") { // arg = {u, s}
       if (!arg || !this.levelUp(arg.u, arg.s)) return false;
@@ -342,7 +348,7 @@ class Run {
   eventChoose(i, arg) {
     const id = this.event.id, al = this.members;
     let res = "";
-    const gain = () => { const k = this.pick(Object.keys(ITEMS)); if (this.items.length < ITEM_MAX) { this.items.push(k); return ITEMS[k].name; } return "(所持品がいっぱい)"; };
+    const gain = () => { const k = this.pick(Object.keys(ITEMS)); if (this.items.length < itemCap(this)) { this.items.push(k); return ITEMS[k].name; } return "(所持品がいっぱい)"; };
     if (id === "jacket" && i === 0) {
       if (this.rand() < 0.55) res = `${gain()}を見つけた。`;
       else { this.event.done = "巡礼者に見つかった!"; this.startBattle(["strayW"], "battle"); return; }
