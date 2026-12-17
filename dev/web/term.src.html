@@ -181,7 +181,7 @@ const hudS = scroller($("hudV")), logS = scroller($("logV")), menuS = scroller($
 // ---------- ログ(1文字ずつ打ち出す。行ごとに演出を呼べる) ----------
 const logEl = $("log"), queue = [];
 let typing = false, skip = false, idleFns = [];
-function print(t, cls = "", on, wait) { queue.push({ t, cls, on, wait }); if (!typing) pump(); }
+function print(t, cls = "", on, wait, li) { queue.push({ t, cls, on, wait, li }); if (!typing) pump(); }
 function trim() { while (logEl.children.length > 220) logEl.firstChild.remove(); }
 function toBottom() { logS.bottom(); }
 function pump() {
@@ -189,7 +189,7 @@ function pump() {
   if (!it) { typing = false; skip = false; setCursor(); const f = idleFns; idleFns = []; f.forEach(fn => fn()); return; }
   typing = true;
   if (it.on) it.on();
-  const d = document.createElement("div"); d.className = "ln " + it.cls; logEl.appendChild(d); trim();
+  const d = document.createElement("div"); d.className = "ln " + it.cls; if (it.li != null) d.dataset.li = it.li; logEl.appendChild(d); trim();
   if (skip || !PREF.speed) { d.textContent = it.t; toBottom(); return pump(); }
   // 書き換えは約50msに1回にまとめる(湾曲フィルターは書き換えのたびに画面全体を描き直すため)
   let i = 0; const TICK = 50, per = Math.max(2, Math.round(TICK / PREF.speed * 2));
@@ -231,12 +231,14 @@ function unitEnemy(e) {
   else if (playing && actingId === e.id) x = `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>`;
   else if (playing && e.guard) x = `<span class="gmark">防御</span>`;
   else if (its.length && !B.result && !playing) x = its.map(it => { const s = B.intentShort(it); return `<span class="${s.warn === 2 ? "red blink" : s.warn ? "red" : ""}">${esc(s.t)}</span>`; }).join(" / ");
-  const extra = (e.mark > 0 && e.hp > 0 ? " <span class=yl>◎</span>" : "") + (e.bonus ? ` 攻+${e.bonus}` : "") + (e.armor > 0 ? ` <span class=dim>装${e.armor}</span>` : "") + (e.poison > 0 ? ` <span style="color:#c58cff">毒${e.poison}</span>` : "") + (e.lacer > 0 ? ` <span class=red>出血${e.lacer}</span>` : "") + (e.shellIn > 0 ? ` <span class="red blink">砲撃${e.shellIn === 1 ? "着弾" : "予定"}</span>` : "");
+  const extra = (e.mark > 0 && e.hp > 0 ? " <span class=yl>◎</span>" : "") + (e.bonus ? ` 攻+${e.bonus}` : "") + (e.armor > 0 ? ` <span class=dim>装${e.armor}</span>` : "") + (e.poison > 0 ? ` <span style="color:#c58cff">毒${e.poison}</span>` : "") + (e.lacer > 0 ? ` <span class=red>出血${e.lacer}</span>` : "") + (e.shellIn > 0 ? ` <span class="red blink">砲撃${e.shellIn === 1 ? "着弾" : "予定"}</span>` : "")
+    // 受けるダメージが減っている状態(ログの数字がスキルの数字より小さくなる理由)
+    + (e.inCover ? " <span class=cy>遮蔽(半減)</span>" : "") + (e.cut > 0 ? ` <span class=cy>防護-${Math.round(e.cut * 100)}%</span>` : "") + (e.fleeing ? " <span class=cy>逃げ腰(半減)</span>" : "") + (e.far ? " <span class=dim>遠(通常攻撃は半減)</span>" : "");
   return `<div class="u en ${hpOf(e) <= 0 ? "dead" : ""} ${playing && actingId === e.id ? "acting" : ""}" data-id="${e.id}"><div class="n"><b>${esc(e.name)}</b><span>${Math.max(0, hpOf(e))}</span></div>${bar(e)}<div class="x">${hpOf(e) > 0 && extra ? `<span class="tags">${extra.trim()}</span> ` : ""}${x}</div></div>`;
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.9.1</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.9.2</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `${R.diff && R.diff !== "silver" ? `<span class="red">${dn.name}</span>` : ""}<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
@@ -385,7 +387,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.9.1", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.9.2", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
@@ -543,22 +545,24 @@ function beginBattle() {
   newTurn();
 }
 const TEMPO_MS = { 0: { line: 110, fx: 330, gap: 160 }, 1: { line: 230, fx: 620, gap: 380 }, 2: { line: 380, fx: 950, gap: 560 } };
+// その行に付いた演出をすべて(HPの変化を取りこぼさない)
+const fxOf = l => l.fxa || (l.fx ? [l.fx] : []);
 function drainBattleLog() {
   // 行動ごと(seq)に、何人に当てたかを数える(2人以上なら「全体」)
   const tg = {};
-  for (let i = logIdx; i < B.log.length; i++) { const l = B.log[i]; if (l.seq && l.fx && l.fx.k === "hit" && l.by) (tg[l.seq] = tg[l.seq] || new Set()).add(l.fx.id); }
+  for (let i = logIdx; i < B.log.length; i++) { const l = B.log[i]; if (l.seq && l.by) for (const f of fxOf(l)) if (f.k === "hit") (tg[l.seq] = tg[l.seq] || new Set()).add(f.id); }
   const T = TEMPO_MS[PREF.tempo] || TEMPO_MS[1];
   for (; logIdx < B.log.length; logIdx++) {
     const l = B.log[logIdx]; if (l.cls === "head") continue;
     const nx = B.log[logIdx + 1], last = !nx || nx.seq !== l.seq || nx.by !== l.by;
-    const wait = playing ? (l.fx || l.deb ? T.fx : T.line) + (last && l.by ? T.gap : 0) : null;
+    const wait = playing ? (fxOf(l).length || l.deb ? T.fx : T.line) + (last && l.by ? T.gap : 0) : null;
     const aoe = !!(l.seq && tg[l.seq] && tg[l.seq].size >= 2);
-    print(l.t, l.cls, playing ? () => playLine(l, aoe) : (l.fx ? (f => () => playFx(f))(l.fx) : null), wait);
+    print(l.t, l.cls, playing ? () => playLine(l, aoe) : (fxOf(l).length ? (fs => () => fs.forEach(playFx))(fxOf(l)) : null), wait, logIdx);
   }
 }
 function playLine(l, aoe) {
   if (l.by !== actingId || aoe !== actingAoe) { actingId = l.by; actingAoe = aoe; hud(); }
-  if (l.fx) playFx(l.fx);
+  for (const f of fxOf(l)) playFx(f);
   if (l.deb) {
     hud(); const el = document.querySelector(`[data-id="${l.deb}"]`);
     if (el) { el.classList.add("debuff"); const p = document.createElement("span"); p.className = "pop b"; p.textContent = "▼"; el.appendChild(p); }

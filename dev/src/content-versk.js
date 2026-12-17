@@ -847,7 +847,7 @@ const ACTIONS = {
       b.say(`${u.name} が自爆した!`, "warn"); b.fx({ k: "shake" });
       if (a.target.hp > 0) b.hit(u, a.target, u.boom + u.bonus, true);
       for (const x of b.alive(b.foes(u))) if (x !== a.target) b.hit(u, x, Math.round((u.boom + u.bonus) * 0.3), false);
-      u.hp = 0; b.fx({ k: "down", id: u.id, hp: 0 });
+      u.hp = 0; b.say(`${u.name} は跡形もなく吹き飛んだ`, "down"); b.fx({ k: "down", id: u.id, hp: 0 });
     },
     show: (b, a) => ({ t: `自爆!→${a.target.name}`, l: `${a.target.name}めがけて自爆する!`, warn: 2 }),
     threat: (b, a, u) => a.target === u,

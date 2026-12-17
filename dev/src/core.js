@@ -142,7 +142,9 @@ class Battle {
   say(t, cls = "") { if (!this.silent) this.log.push({ t, cls, by: this.by || null, seq: this.seq || 0 }); }
   deb(id) { if (!this.silent && this.log.length) this.log[this.log.length - 1].deb = id; }
   // 直前のログ行に演出を付ける: {k:"hit"|"heal"|"guard"|"miss"|"down"|"shake", id, d, hp}
-  fx(o) { if (!this.silent && this.log.length) this.log[this.log.length - 1].fx = o; }
+  // 演出: その行の最後の演出(fx、従来どおり)と、行に付いた全部の演出(fxa)。
+  // 1行に演出が2つ付くと、前のもの(HPの変化)が上書きされて表示がずれていたため fxa で全部残す
+  fx(o) { if (!this.silent && this.log.length) { const l = this.log[this.log.length - 1]; l.fx = o; (l.fxa = l.fxa || []).push(o); } }
   cost(a) { return a.kind === "skill" ? skOf(a.actor, a.skill).cost : 0; }
 
   // ---- レリック(content の RELICS[id].mod / .on)を呼ぶ ----
@@ -340,7 +342,7 @@ class Battle {
     }
     victim.hp = Math.max(0, victim.hp - d);
     if (victim.hp <= 0 && victim.side === "ally" && !victim.lsUsed && traitOf(victim) && traitOf(victim).self && traitOf(victim).self.lethal) {
-      victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); // 1戦闘に1回
+      victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); this.fx({ k: "heal", id: victim.id, hp: 1 }); // 1戦闘に1回
     }
     // 照準(aimT)を構えているユニットは、breakAt 以上のダメージで照準が外れる
     if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= this.mod("breakAt", victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(照準が外れた)"; } }
