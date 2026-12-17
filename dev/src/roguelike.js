@@ -13,6 +13,7 @@ const NODE = {
 const RUN_STEPS = 8; // ステージ1〜3の地点数(この後にボス)。ステージごとの値は STAGES[i].steps
 const FRAG_NEED = 3; // Exodus Portへの通行証の断片(各ステージ1つまで)
 const BRIBE = 120;
+const SMALL_UP_P = 0.3; // 通常戦闘の成長3択に「強化」が出る確率
 const CHECKPOINT = [["argus"], ["garrison"], ["garrison", "garrison"]]; // 検問所の見張り(ステージ1〜3)
 // ステージ構成(仮)。各ステージでマップを1つ抽選し、そのマップのボスが最後に出る
 const MAPS = {
@@ -182,7 +183,7 @@ class Run {
     if (fragGot) loot.push(`通行証の断片 ${this.frags}/${FRAG_NEED}`);
     this.reward = { rub, loot };
     if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.rollRelic(); if (r) { this.gainRelic(r); this.reward.relic = r; } }
-    else this.offer = null;
+    else { this.offer = null; if (kind === "battle") this.small = this.smallOffer(); }
     this.phase = "reward";
   }
   // スキル候補3つ。なるべく別々のキャラから
@@ -200,29 +201,46 @@ class Run {
   }
   skillOffer() {
     const cands = [];
-    for (const u of this.members) if (u.skills.length < SKILL_CAP) for (const s of u.pool) if (!u.skills.includes(s)) cands.push({ u, s });
+    for (const u of this.members) for (const s of u.pool) if (!u.skills.includes(s)) cands.push({ u, s }); // 枠が埋まっていれば入れ替えで覚える
     const out = [], used = new Set(), N = this.has("manual") ? 4 : 3; // 野戦教本で候補4つ
     const shuffled = cands.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
     for (const c of shuffled) if (out.length < N && !used.has(c.u)) { out.push(c); used.add(c.u); }
     for (const c of shuffled) if (out.length < N && !out.includes(c)) out.push(c);
-    if (out.length < N) { // スキルが埋まっていたら強化を候補にする
-      const ups = [];
-      for (const u of this.members) for (const s of u.skills) if (!u.up.includes(s)) ups.push({ u, s, up: true });
-      const sh = ups.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-      for (const c of sh) if (out.length < N) out.push(c);
-    }
     return out;
   }
-  takeSkill(i) {
-    if (this.relicOffer) this.relicOffer = null; // レリックの3択を飛ばした場合
-    if (i != null && this.offer && this.offer[i]) {
-      const { u, s, up } = this.offer[i];
-      if (up) { u.up.push(s); this.stats.upgrades++; this.note(`${u.name} の ${SKILLS[s].name} を強化`); }
-      else { u.skills.push(s); this.stats.skillsGot++; this.note(`${u.name} が ${SKILLS[s].name} を習得`);
-        if (this.has("blackbox")) { const c = []; for (const m of this.members) for (const k of m.skills) if (!m.up.includes(k)) c.push([m, k]); const x = c.length ? this.pick(c) : null; if (x) { x[0].up.push(x[1]); this.note(`ブラックボックス: ${x[0].name} の ${SKILLS[x[1]].name} を強化`); } } }
+  // ---- スキルの成長 ----
+  // 強化できるか(段階の上限まで)
+  canLevel(u, s) { return u.skills.includes(s) && skLv(u, s) < skillMaxLv(s); }
+  canUpgrade() { return this.members.some(u => u.skills.some(s => this.canLevel(u, s))); }
+  levelUp(u, s, why = "") { if (!this.canLevel(u, s)) return false; u.up.push(s); this.stats.upgrades++; this.note(`${why}${u.name} の ${skillInfo(s, skLv(u, s)).name} に強化`); return true; }
+  // 覚える。枠が埋まっていれば drop を外して入れ替える(外したスキルの強化は失われる)
+  learn(u, s, drop) {
+    if (u.skills.includes(s)) return false;
+    if (u.skills.length >= SKILL_CAP) {
+      if (!drop || !u.skills.includes(drop)) return false;
+      u.skills = u.skills.filter(x => x !== drop); u.up = u.up.filter(x => x !== drop); this.note(`${u.name} は ${SKILLS[drop].name} を外した`);
     }
+    u.skills.push(s); this.stats.skillsGot++; this.note(`${u.name} が ${SKILLS[s].name} を習得`);
+    if (this.has("blackbox")) { const c = []; for (const m of this.members) for (const k of m.skills) if (this.canLevel(m, k)) c.push([m, k]); const x = c.length ? this.pick(c) : null; if (x) this.levelUp(x[0], x[1], "ブラックボックス: "); }
+    return true;
+  }
+  // スキル報酬: i=覚える候補の番号(drop=入れ替えで外すスキル)/ "up" と {u,s}=好きなスキルを1段階強化 / null=見送る(+30cr)
+  takeSkill(i, arg) {
+    if (this.relicOffer) this.relicOffer = null; // レリックの3択を飛ばした場合
+    if (i === "up" && arg) { if (!this.levelUp(arg.u, arg.s)) return false; }
+    else if (i != null && this.offer && this.offer[i]) { const { u, s } = this.offer[i]; if (!this.learn(u, s, arg)) return false; }
     else if (this.offer) { this.rub += 30; this.note("スキルを見送り、+30cr"); }
-    this.offer = null; this.next();
+    this.offer = null; this.small = null; this.next(); return true;
+  }
+  // 通常戦闘の小さな成長(3択): up=好きなスキルを1段階(50%で出る。出ないときは item=消耗品) / hp=1人の最大HP+10 / cr=クレジット
+  // 「強化」は SMALL_UP_P の確率で出る(出ないときは消耗品)。成長が速くなりすぎないように
+  smallOffer() { const up = this.rand() < SMALL_UP_P; return [up ? { k: "up" } : { k: "item", item: this.pick(Object.keys(ITEMS)) }, { k: "hp" }, { k: "cr", v: 40 + Math.floor(this.rand() * 3) * 10 }]; }
+  takeSmall(k, arg) {
+    if (k === "up") { if (!arg || !this.levelUp(arg.u, arg.s)) return false; }
+    else if (k === "hp") { if (!arg) return false; arg.max += 10; arg.hp += 10; this.note(`${arg.name} の最大HP+10`); }
+    else if (k === "item") { const o = (this.small || []).find(x => x.k === "item"); if (!o || this.items.length >= ITEM_MAX) return false; this.items.push(o.item); this.note(`${ITEMS[o.item].name}を手に入れた`); }
+    else if (k === "cr") { const o = (this.small || []).find(x => x.k === "cr"); this.rub += o ? o.v : 40; }
+    this.small = null; this.offer = null; this.next(); return true;
   }
   // ステージ3のボス後: go=true でExodus Portへ、false でここで脱出(通常クリア)
   gateChoose(go) {
@@ -265,15 +283,13 @@ class Run {
     if (pm !== 1) for (const g of goods) g.price = Math.round(g.price * pm);
     this.shop = { who, goods }; this.phase = "trader";
   }
-  canUpgrade() { return this.members.some(u => u.skills.some(s => !u.up.includes(s))); }
   buy(i, arg) {
     const g = this.shop.goods[i];
     if (!g || g.sold || this.rub < g.price) return false;
     if (g.kind === "item") { if (this.items.length >= ITEM_MAX) return false; this.items.push(g.item); }
-    if (g.kind === "skill") { if (g.u.skills.length >= SKILL_CAP) return false; g.u.skills.push(g.s); this.stats.skillsGot++; this.note(`${g.u.name} が ${SKILLS[g.s].name} を購入`); }
+    if (g.kind === "skill") { if (!this.learn(g.u, g.s, arg)) return false; }
     if (g.kind === "upgrade") { // arg = {u, s}
-      if (!arg || arg.u.up.includes(arg.s)) return false;
-      arg.u.up.push(arg.s); this.stats.upgrades++; this.note(`${arg.u.name} の ${SKILLS[arg.s].name} を強化`);
+      if (!arg || !this.levelUp(arg.u, arg.s)) return false;
     }
     if (g.kind === "med") this.med.left += 100;
     if (g.kind === "relic") this.gainRelic(g.relic);
@@ -330,8 +346,8 @@ class Run {
     }
     if (id === "cabin" && i === 0) { for (const u of al) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * 0.3)); u.fract = false; } res = "全員が少し回復した。"; }
     if (id === "cabin" && i === 1) {
-      if (!arg || arg.u.up.includes(arg.s)) return false;
-      arg.u.up.push(arg.s); this.stats.upgrades++; res = `${arg.u.name} の ${SKILLS[arg.s].name} を強化した。`;
+      if (!arg || !this.levelUp(arg.u, arg.s)) return false;
+      res = `${arg.u.name} の ${skOf(arg.u, arg.s).name} に強化した。`;
     }
     if (id === "cache" && i === 0) {
       if (this.rand() < 0.5) res = `${gain()}と${gain()}を回収した。`;
@@ -448,6 +464,22 @@ function metaSync(m, run) {
 }
 function unlockName(u) { return u.kind === "char" ? u.key : `レリック「${RELICS[u.key].name}」`; }
 
+// ===== ボット用: 報酬画面での選び方(シミュレーション用) =====
+// pref: 欲しいスキルの順(前ほど優先)。強化はいちばん数値の大きいスキルへ
+function autoGrow(r, pref = []) {
+  if (r.relicOffer) r.chooseRelic(0);
+  const bestUp = () => { let best = null, bv = -1; for (const u of r.members) for (const s of u.skills) if (r.canLevel(u, s)) { const v = (SKILLS[s].val || 10) / Math.max(1, skOf(u, s).cost); if (v > bv) { bv = v; best = { u, s }; } } return best; };
+  if (r.small) { const b = bestUp(); if (b && r.small.some(x => x.k === "up")) return r.takeSmall("up", b); return r.takeSmall("cr"); }
+  if (r.offer && r.offer.length) {
+    const rank = o => { const k = pref.indexOf(o.s); return k < 0 ? 40 : k; };
+    const free = r.offer.map((o, i) => [o, i]).filter(([o]) => o.u.skills.length < SKILL_CAP).sort((a, b) => rank(a[0]) - rank(b[0]));
+    if (free.length && rank(free[0][0]) < 40) return r.takeSkill(free[0][1]);
+    const b = bestUp(); if (b) return r.takeSkill("up", b);
+    if (free.length) return r.takeSkill(free[0][1]);
+  }
+  return r.takeSkill(null);
+}
+
 // ===== 途中保存 =====
 // 参照(キャラ同士・敵の狙い)はidに置き換えてJSONにし、読み込み時に付け直す
 const SAVE_VER = 3;
@@ -456,10 +488,10 @@ function saveRun(r) {
     v: SAVE_VER, seed: r.seed, rrs: r.rrs, stage: r.stage, map: r.map, stageAdvance: !!r.stageAdvance, members: r.members.map(plainUnit), items: r.items, rub: r.rub, step: r.step,
     journal: r.journal.slice(-20), phase: r.phase, nodes: r.nodes, relics: r.relics, quest: r.quest, med: r.med, apCarry: r.apCarry || 0,
     stats: r.stats, battleKind: r.battleKind, reward: r.reward, restDone: r.restDone,
-    offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, up: !!o.up })) : null,
+    offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null,
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, small: r.small || null,
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -472,10 +504,10 @@ function loadRun(str) {
   Object.assign(r, { stage: d.stage, map: d.map, stageAdvance: d.stageAdvance, seed: d.seed, rrs: d.rrs, items: d.items, rub: d.rub, step: d.step, journal: d.journal, phase: d.phase, nodes: d.nodes,
     relics: d.relics, quest: d.quest, med: d.med, apCarry: d.apCarry, stats: d.stats, battleKind: d.battleKind, reward: d.reward, restDone: d.restDone, event: d.event,
     frags: d.frags || 0, fragStage: !!d.fragStage, pendingFrag: !!d.pendingFrag, clearType: d.clearType || null,
-    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null });
+    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null, small: d.small || null });
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   const byId = id => r.members.find(u => u.id === id) || null;
-  r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s, up: o.up })) : null;
+  r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s })) : null;
   r.shop = d.shop ? { ...d.shop, goods: d.shop.goods.map(g => g.u ? { ...g, u: byId(g.u) } : g) } : null;
   r.battle = null;
   if (d.battle) r.battle = loadBattle(d.battle, r.members, r.items, r.med, r.relics);
@@ -501,8 +533,7 @@ function simulateRun(n = 300, partyNames = CFG.party, botName = "溜めて大技
         r.endBattle();
       } else if (r.phase === "gate") { gates++; r.gateChoose(opt.gate !== false); if (r.stageAdvance) reach4++; }
       else if (r.phase === "rest") r.next();
-      else if (r.phase === "reward" && r.relicOffer) r.chooseRelic(0);
-      else if (r.phase === "reward") r.takeSkill(r.offer && r.offer.length ? 0 : null);
+      else if (r.phase === "reward") autoGrow(r);
       else if (r.phase === "trader") {
         const hpr = r.members.reduce((s, u) => s + u.hp, 0) / r.members.reduce((s, u) => s + u.max, 0);
         r.shop.goods.forEach((g, k) => { if (g.kind === "heal" && hpr < 0.7) r.buy(k); });

@@ -199,16 +199,46 @@ function TURN_END(b) {
 }
 
 // ---- 消耗品(戦闘中はキャラの行動として0APで使う) ----
+// 消耗品: 行動とは別枠で、作戦を立てている間にその場で使う(1ターンに1個まで)。auto(b) はボット用(使うなら対象 or true)
+const lowAlly = b => b.alive(b.party).sort((x, y) => x.hp / x.max - y.hp / y.max)[0];
 const ITEMS = {
-  tq:      { name: "止血帯", price: 40, tgt: "ally", desc: "出血を治す", useful: (b, t) => t.bleed,
-    use: (b, u, t) => { t.bleed = false; b.say(`${t.name} の出血が止まった`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); } },
-  splint:  { name: "添え木", price: 40, tgt: "ally", desc: "骨折を治す", useful: (b, t) => t.fract,
-    use: (b, u, t) => { t.fract = false; b.say(`${t.name} の骨折を固定した`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); } },
-  medkit:     { name: "救急キット", price: 50, tgt: "ally", desc: "HP+25", useful: (b, t) => !(t.hp > t.max - 20),
-    use: (b, u, t) => { b.say(`${t.name} のHP+${b.heal(t, 25, true)}`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); } },
-  grenade: { name: "破片手榴弾", price: 60, tgt: "none", desc: "敵全体に25ダメージ",
-    use: (b, u) => { for (const e of b.alive(b.foes(u))) b.hit(u, e, 25, false); } },
+  tq:      { name: "止血帯", price: 35, tgt: "ally", desc: "出血を治し、HP+8", useful: (b, t) => t.bleed,
+    use: (b, u, t) => { t.bleed = false; b.say(`${t.name} の出血が止まった(HP+${b.heal(t, 8, true)})`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); },
+    auto: b => b.alive(b.party).find(x => x.bleed) },
+  splint:  { name: "添え木", price: 35, tgt: "ally", desc: "骨折を治し、HP+8", useful: (b, t) => t.fract,
+    use: (b, u, t) => { t.fract = false; b.say(`${t.name} の骨折を固定した(HP+${b.heal(t, 8, true)})`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); },
+    auto: b => b.alive(b.party).find(x => x.fract) },
+  medkit:  { name: "救急キット", price: 50, tgt: "ally", desc: "HP+30", useful: (b, t) => t.hp < t.max - 20,
+    use: (b, u, t) => { b.say(`${t.name} のHP+${b.heal(t, 30, true)}`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); },
+    auto: b => { const t = lowAlly(b); return t && t.hp < t.max * 0.4 ? t : null; } },
+  bigkit:  { name: "大型救急キット", price: 85, tgt: "ally", desc: "HP+60、出血・骨折も治す",
+    use: (b, u, t) => { t.bleed = t.fract = false; b.say(`${t.name} のHP+${b.heal(t, 60, true)}`, "heal"); b.fx({ k: "heal", id: t.id, hp: t.hp }); },
+    auto: b => { const t = lowAlly(b); return t && t.hp < t.max * 0.3 ? t : null; } },
+  grenade: { name: "破片手榴弾", price: 55, tgt: "none", desc: "敵全体に25ダメージ(その場で)",
+    use: (b, u) => { b.fx({ k: "shake" }); for (const e of b.alive(b.enemies)) b.hit(u, e, 25, false); },
+    auto: b => b.alive(b.enemies).length >= 3 || b.alive(b.enemies).some(e => e.hp <= 25 && b.alive(b.enemies).length >= 2) },
+  stun:    { name: "スタングレネード", price: 50, tgt: "enemy", desc: "敵単体の行動をこのターンの最後に回し、攻撃を30%弱める",
+    use: (b, u, t) => { t.suppressed = true; t.dazed = true; b.say(`${t.name} は閃光で怯んだ`, "skill"); b.deb(t.id); },
+    auto: b => b.intents.find(a => a.actor.hp > 0 && ACTIONS[a.kind] && ACTIONS[a.kind].show && ACTIONS[a.kind].show(b, a).warn >= 2) ? b.intents.find(a => a.actor.hp > 0 && ACTIONS[a.kind].show(b, a).warn >= 2).actor : null },
+  vestIt:  { name: "防弾シールド", price: 45, tgt: "ally", desc: "味方単体、このターンの被ダメージ-50%",
+    use: (b, u, t) => { t.cut = Math.max(t.cut || 0, 0.5); b.say(`${t.name} が防弾シールドを構えた`, "skill"); b.fx({ k: "guard", id: t.id }); },
+    auto: b => { const t = b.alive(b.party).find(x => b.threatened(x) && x.hp < x.max * 0.35 && !x.guard); return t || null; } },
+  stimIt:  { name: "興奮剤", price: 60, tgt: "none", desc: "AP+3(最大値まで)",
+    use: (b) => { const g = Math.min(3, b.apMax() - b.ap); b.ap += g; b.say(`AP+${g}`, "skill"); },
+    auto: b => b.ap <= b.apMax() - 4 && b.ap >= 2 },
+  smokeIt: { name: "発煙弾", price: 60, tgt: "none", desc: "このターン、敵の攻撃が50%で外れる",
+    use: (b) => { b.smoke = true; b.smokeP = Math.max(b.smokeP || 0, 0.5); b.say("煙が広がった", "skill"); },
+    auto: b => !b.smoke && b.intents.filter(a => a.actor.hp > 0 && a.target && a.target.side === "ally").length >= 3 },
+  apRound: { name: "徹甲マガジン", price: 50, tgt: "ally", desc: "味方単体、このターンの与ダメージ1.4倍",
+    use: (b, u, t) => { t.buff = Math.max(t.buff || 0, 1.4); b.say(`${t.name} が徹甲弾を装填した(与ダメ1.4倍)`, "skill"); },
+    auto: b => { const e = b.alive(b.enemies).find(x => x.boss); return e ? b.alive(b.party).sort((x, y) => y.atk - x.atk)[0] : null; } },
 };
+// ボット用: 1ターンに1個、条件に合う消耗品を使う
+function autoItem(b) {
+  if (!b.canUseItem || !b.canUseItem() || !b.items.length) return;
+  for (const k of [...new Set(b.items)]) { const it = ITEMS[k]; if (!it.auto) continue; const t = it.auto(b); if (!t) continue;
+    if (b.useItemNow(k, t === true ? null : t)) return; }
+}
 const ITEM_MAX = 5;
 const FLEE_PENALTY = 30; // 逃げられた敵1体あたりの報酬減(cr)
 
@@ -983,17 +1013,14 @@ const Bots = (() => {
       if (as && !acts.has(as) && ap >= 5 && !(bl && !acts.size)) { acts.set(as, sk(as, "burst", weak(b))); ap -= 5; }
       else if (as && !acts.has(as) && !has(as, "burst") && has(as, "shot") && ap >= 2) { acts.set(as, sk(as, "shot", weak(b))); ap -= 2; }
       if (rec && !acts.has(rec) && has(rec, "mark") && ap >= 1 && acts.has(as)) { acts.set(rec, sk(rec, "mark", weak(b))); ap -= 1; }
-      const its = [...b.items];
-      for (const u of al) if (!acts.has(u)) {
-        const bad = al.find(x => (x.bleed && its.includes("tq")) || (x.fract && its.includes("splint")));
-        if (bad && !T.has(u)) { const it = bad.bleed && its.includes("tq") ? "tq" : "splint"; its.splice(its.indexOf(it), 1); acts.set(u, { actor: u, kind: "item", item: it, target: bad }); }
-      }
       const safe = [...acts.values()].some(a => a.skill === "shield" || a.skill === "smoke");
       return al.map(u => acts.get(u) || (!safe && (T.has(u) || bl) ? { actor: u, kind: "guard" } : atk(u, b)));
     },
   };
 })();
 Bots["先読み"] = b => Smart.decide(b);
+// どのボットも、作戦を立てる前に消耗品を(条件に合えば)その場で使う
+for (const k of Object.keys(Bots)) { const f = Bots[k]; Bots[k] = b => { autoItem(b); return b.result ? [] : f(b); }; }
 
 // ---- 先読みボットの設定 ----
 Smart.OPT.rollout = "溜めて大技";

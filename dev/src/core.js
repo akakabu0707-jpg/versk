@@ -35,11 +35,27 @@ function rngFrom(seed) {
 }
 
 // ---- スキル情報(強化 + を反映した値) ----
-function skillInfo(id, upgraded) {
-  const s = SKILLS[id], o = upgraded ? { ...s, ...s.up } : s;
-  return { ...o, id, up: !!upgraded, name: s.name + (upgraded ? "+" : ""), desc: s.d(o.val) };
+// 強化の段階: lv=0(未強化)/1(従来の+)/2以上(さらに伸びる)。u.up に同じIDが入っている数が段階
+// 2段階目以降: 数値(val)があるスキルは +1段ごとに1段階目の値の+12%(SKILL_LV_STEP)、数値がないスキルは2段階目でAP-1(0まで)
+const SKILL_LV_MAX = 5;
+const SKILL_LV_STEP = 0.12; // 2段階目以降、1段ごとの伸び(1段階目の値に対する割合)
+function skillMaxLv(id) {
+  const s = SKILLS[id];
+  if (s.val != null) return SKILL_LV_MAX;
+  const c1 = (s.up && s.up.cost != null) ? s.up.cost : s.cost;
+  return c1 > 0 ? 2 : 1;
 }
-const skOf = (u, id) => skillInfo(id, u.up && u.up.includes(id));
+function skillInfo(id, upgraded) {
+  const lv = upgraded === true ? 1 : (upgraded || 0);
+  const s = SKILLS[id], o = lv >= 1 ? { ...s, ...s.up } : { ...s };
+  if (lv >= 2) {
+    if (s.val != null) o.val = Math.round(o.val * (1 + SKILL_LV_STEP * (lv - 1)));
+    else o.cost = Math.max(0, o.cost - 1);
+  }
+  return { ...o, id, up: lv >= 1, lv, name: s.name + (lv === 1 ? "+" : lv >= 2 ? "+" + lv : ""), desc: s.d(o.val) };
+}
+const skLv = (u, id) => (u.up || []).filter(x => x === id).length;
+const skOf = (u, id) => skillInfo(id, skLv(u, id));
 // キャラ固有の特性(content の TRAITS)。PARTY_ALL の trait で指定
 const traitOf = u => u && u.trait && typeof TRAITS !== "undefined" ? TRAITS[u.trait] : null;
 
@@ -109,7 +125,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -345,6 +361,18 @@ class Battle {
     }
     return victim;
   }
+  // 消耗品: 行動とは別枠で、作戦を立てている間にその場で使う(1ターンに1個まで)
+  canUseItem() { return this.itemT !== this.turn && !this.result; }
+  useItemNow(k, target) {
+    const it = ITEMS[k], idx = this.items.indexOf(k);
+    if (!it || idx < 0 || !this.canUseItem()) return false;
+    if (it.tgt === "ally" && (!target || target.hp <= 0)) return false;
+    if (it.tgt === "enemy" && (!target || target.hp <= 0)) return false;
+    this.items.splice(idx, 1); this.stats.items++; this.itemT = this.turn;
+    this.say(`${it.name}を使った${target ? `(${target.name})` : ""}`, "skill");
+    it.use(this, { name: it.name, side: "ally", id: "item", atk: 0, bonus: 0 }, target);
+    return true;
+  }
   // 1つの行動を実行。味方の基本行動(guard/attack/item/skill)は core、それ以外は ACTIONS[kind].act
   act(a) {
     const u = a.actor;
@@ -404,7 +432,7 @@ const Smart = (() => {
       else if (sk.tgt === "down") for (const a of b.party) { if (a.hp <= 0) out.push({ kind: "skill", skill: id, t: a, cost: sk.cost }); }
       else out.push({ kind: "skill", skill: id, cost: sk.cost });
     }
-    for (const it of new Set(b.items)) {
+    for (const it of (OPT.itemActs ? new Set(b.items) : [])) { // 消耗品は行動ではなくなった(Bots の autoItem で使う)
       const def = ITEMS[it];
       if (def.tgt === "none") { out.push({ kind: "item", item: it }); continue; }
       for (const a of al) if (!def.useful || def.useful(b, a)) out.push({ kind: "item", item: it, t: a });
@@ -488,7 +516,7 @@ function saveBattle(b) {
   const ref = u => u ? u.id : null;
   const o = {
     enemies: b.enemies.map(plainUnit), intents: b.intents.map(a => ({ ...a, actor: ref(a.actor), target: ref(a.target), targets: a.targets ? a.targets.map(ref) : undefined })),
-    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0,
+    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0, itemT: b.itemT || 0,
     apNext: b.apNext || 0, trap: b.trap || 0, taunt: ref(b.taunt),
   };
   for (const k of BATTLE_REFS) o[k] = ref(b[k]);
@@ -504,7 +532,7 @@ function loadBattle(x, members, items, med, relics) {
   for (const k of BATTLE_REFS) b[k] = any(x[k]);
   b.intents = x.intents.map(a => ({ ...a, actor: any(a.actor), target: any(a.target), targets: a.targets ? a.targets.map(any) : undefined }));
   b.startHp = new Map(x.startHp.map(([id, h]) => [any(id), h]));
-  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, etrap: x.etrap || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
+  Object.assign(b, { ap: x.ap, turn: x.turn, scoutLeft: x.scoutLeft, reveal: x.reveal, smoke: x.smoke, smokeP: x.smokeP || 0, etrap: x.etrap || 0, itemT: x.itemT || 0, apNext: x.apNext, trap: x.trap, stats: x.stats, rs: x.rs, log: x.log });
   b.taunt = any(x.taunt);
   return b;
 }

@@ -29,6 +29,8 @@ with sync_playwright() as p:
             seen.add(key)
             if pg.locator("[data-gate]").count(): pg.locator("[data-gate]").first.click(); continue
             if pg.locator("[data-relic]").count(): pg.locator("[data-relic]").first.click(); continue
+            if pg.locator("[data-ups],[data-upr]").count(): pg.locator("[data-ups],[data-upr]").first.click(); continue
+            if pg.locator("[data-small]:not([disabled])").count(): pg.locator("[data-small]:not([disabled])").first.click(); continue
             if pg.locator("[data-skill]").count(): pg.locator("[data-skill]").first.click(); continue
             if pg.locator("[data-upt]").count(): pg.locator("[data-upt]").first.click(); continue
             if pg.locator("[data-upe]").count(): pg.locator("[data-upe]").first.click(); continue

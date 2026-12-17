@@ -339,8 +339,8 @@ function partyMini() {
 }
 function upgradeList(tag) {
   const list = [];
-  for (const u of R.members) for (const s of u.skills) if (!u.up.includes(s)) {
-    const k = skillInfo(s, true);
+  for (const u of R.members) for (const s of u.skills) if (R.canLevel(u, s)) {
+    const k = skillInfo(s, skLv(u, s) + 1);
     list.push(`<button class="opt" data-${tag}="${u.id}|${s}"><b>${esc(u.name)}:${esc(k.name)}</b><span>${k.cost}AP — ${esc(k.desc)}</span></button>`);
   }
   return list.length ? `<div class="opts">${list.join("")}</div>` : '<p class="lead">強化できるスキルがない。</p>';
@@ -369,8 +369,14 @@ function renderRun() {
       ${R.relicOffer && R.relicOffer.length ? `<p class="lead"><b>ボス撃破の報酬: レリックを1つ選ぶ</b></p>
         <div class="opts">${R.relicOffer.map((r, i) => `<button class="opt" data-relic="${i}"><b>${esc(RELICS[r].name)}(${TIER_NAME[RELICS[r].tier]})</b><span>${esc(RELICS[r].desc)}</span></button>`).join("")}
         <button class="opt" data-relic="-1"><b>受け取らない</b><span>どれも取らずに進む</span></button></div>` :
-      R.offer && R.offer.length ? `<p class="lead"><b>スキルを1つ選ぶ(覚えるのは選んだキャラだけ)</b></p>
-        <div class="opts">${R.offer.map((o, i) => { const k = skillInfo(o.s, o.up); return `<button class="opt" data-skill="${i}"><b>${esc(o.u.name)}:${o.up ? "強化 " : ""}${esc(k.name)}</b><span>${k.cost}AP — ${esc(k.desc)}</span></button>`; }).join("")}
+      upPick === "reward" || upPick === "small" ? `<p class="lead"><b>強化するスキルを選ぶ</b></p>${upgradeList(upPick === "reward" ? "upr" : "ups")}` :
+      R.small && R.small.length ? `<p class="lead"><b>成長: 1つ選ぶ</b></p><div class="opts">
+        ${R.small.some(x => x.k === "up") ? `<button class="opt" data-small="up" ${R.canUpgrade() ? "" : "disabled"}><b>スキルを強化</b><span>好きなスキルを1段階</span></button>` : `<button class="opt" data-small="item" ${R.items.length >= ITEM_MAX ? "disabled" : ""}><b>${esc(ITEMS[R.small.find(x => x.k === "item").item].name)}を拾う</b><span>消耗品</span></button>`}
+        ${R.members.map(u => `<button class="opt" data-smhp="${u.id}"><b>${esc(u.name)}を鍛える</b><span>最大HP+10</span></button>`).join("")}
+        <button class="opt" data-small="cr"><b>物資を漁る</b><span>+${(R.small.find(x => x.k === "cr") || {}).v || 40}cr</span></button></div>` :
+      R.offer && R.offer.length ? `<p class="lead"><b>スキルを1つ覚えるか、好きなスキルを1段階強化</b></p>
+        <div class="opts">${R.offer.map((o, i) => { const k = skillInfo(o.s); const full = o.u.skills.length >= SKILL_CAP; return `<button class="opt" data-skill="${i}"><b>${esc(o.u.name)}:${esc(k.name)}${full ? `(入れ替え: ${esc(SKILLS[o.u.skills[0]].name)}を外す)` : ""}</b><span>${k.cost}AP — ${esc(k.desc)}</span></button>`; }).join("")}
+        ${R.canUpgrade() ? `<button class="opt" data-rup="1"><b>好きなスキルを強化</b><span>1段階伸ばす</span></button>` : ""}
         <button class="opt" data-skill="-1"><b>見送る</b><span>+30cr</span></button></div>`
         : `<div><button class="btn main" id="nextbtn">次へ</button></div>`}
       ${partyMini()}`;
@@ -381,7 +387,7 @@ function renderRun() {
         let t, d;
         if (x.kind === "item") { t = ITEMS[x.item].name; d = ITEMS[x.item].desc; }
         if (x.kind === "skill") { const k = skillInfo(x.s); t = `${x.u.name}:${k.name}`; d = `スキル習得 ${k.cost}AP — ${k.desc}`; }
-        if (x.kind === "upgrade") { t = "スキル強化"; d = "スキル1つを+にする"; }
+        if (x.kind === "upgrade") { t = "スキル強化"; d = "好きなスキルを1段階"; }
         if (x.kind === "heal") { t = "治療"; d = "全員HP+40%、状態異常を治す"; }
         if (x.kind === "med") { t = "医療物資の補充"; d = "スキル回復に使う医療物資+100"; }
         if (x.kind === "relic") { t = "レリック: " + RELICS[x.relic].name; d = RELICS[x.relic].desc; }
@@ -417,7 +423,14 @@ $("runview").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b || b.disabled) return;
   const d = b.dataset;
   if (d.node != null) { R.choose(+d.node); upPick = null; }
-  else if (d.skill != null) R.takeSkill(+d.skill >= 0 ? +d.skill : null);
+  else if (d.skill != null) { const o = R.offer && R.offer[+d.skill]; R.takeSkill(+d.skill >= 0 ? +d.skill : null, o && o.u.skills.length >= SKILL_CAP ? o.u.skills[0] : undefined); } // 検証用: 入れ替えは先頭のスキル
+  else if (d.rup) upPick = "reward";
+  else if (d.upr) { R.takeSkill("up", findUS(d.upr)); upPick = null; }
+  else if (d.small === "up") upPick = "small";
+  else if (d.small === "cr") R.takeSmall("cr");
+  else if (d.small === "item") R.takeSmall("item");
+  else if (d.ups) { R.takeSmall("up", findUS(d.ups)); upPick = null; }
+  else if (d.smhp) R.takeSmall("hp", R.members.find(u => u.id === d.smhp));
   else if (b.id === "nextbtn") { if (R.phase === "reward") R.takeSkill(null); else R.next(); upPick = null; }
   else if (b.id === "newrun") return newRun();
   else if (d.buy != null) {
