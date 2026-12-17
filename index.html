@@ -1939,7 +1939,14 @@ class Run {
   // 強化できるか(段階の上限まで)
   canLevel(u, s) { return u.skills.includes(s) && skLv(u, s) < skillMaxLv(s); }
   canUpgrade() { return this.members.some(u => u.skills.some(s => this.canLevel(u, s))); }
-  levelUp(u, s, why = "") { if (!this.canLevel(u, s)) return false; u.up.push(s); this.stats.upgrades++; this.note(`${why}${u.name} の ${skillInfo(s, skLv(u, s)).name} に強化`); return true; }
+  // 強化の候補: 強化できるスキル(強化済みも含む)からランダムに3つ。一度出したら使うまで変わらない(選び直しで引き直せない)
+  upgradeCands() {
+    if (this.upCands && this.upCands.every(c => this.canLevel(c.u, c.s))) return this.upCands;
+    const all = []; for (const u of this.members) for (const s of u.skills) if (this.canLevel(u, s)) all.push({ u, s });
+    this.upCands = all.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 3);
+    return this.upCands;
+  }
+  levelUp(u, s, why = "") { if (!this.canLevel(u, s)) return false; this.upCands = null; u.up.push(s); this.stats.upgrades++; this.note(`${why}${u.name} の ${skillInfo(s, skLv(u, s)).name} に強化`); return true; }
   // 覚える。枠が埋まっていれば drop を外して入れ替える(外したスキルの強化は失われる)
   learn(u, s, drop) {
     if (u.skills.includes(s)) return false;
@@ -2195,7 +2202,7 @@ function unlockName(u) { return u.kind === "char" ? u.key : `レリック「${RE
 // pref: 欲しいスキルの順(前ほど優先)。強化はいちばん数値の大きいスキルへ
 function autoGrow(r, pref = []) {
   if (r.relicOffer) r.chooseRelic(0);
-  const bestUp = () => { let best = null, bv = -1; for (const u of r.members) for (const s of u.skills) if (r.canLevel(u, s)) { const v = (SKILLS[s].val || 10) / Math.max(1, skOf(u, s).cost); if (v > bv) { bv = v; best = { u, s }; } } return best; };
+  const bestUp = () => { let best = null, bv = -1; for (const { u, s } of r.upgradeCands()) { const v = (SKILLS[s].val || 10) / Math.max(1, skOf(u, s).cost); if (v > bv) { bv = v; best = { u, s }; } } return best; };
   if (r.small) { const b = bestUp(); if (b && r.small.some(x => x.k === "up")) return r.takeSmall("up", b); return r.takeSmall("cr"); }
   if (r.offer && r.offer.length) {
     const rank = o => { const k = pref.indexOf(o.s); return k < 0 ? 40 : k; };
@@ -2218,7 +2225,7 @@ function saveRun(r) {
     offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, small: r.small || null,
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, small: r.small || null, upCands: r.upCands ? r.upCands.map(c => ({ u: c.u.id, s: c.s })) : null,
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -2235,6 +2242,7 @@ function loadRun(str) {
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   const byId = id => r.members.find(u => u.id === id) || null;
   r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s })) : null;
+  r.upCands = d.upCands ? d.upCands.map(c => ({ u: byId(c.u), s: c.s })) : null;
   r.shop = d.shop ? { ...d.shop, goods: d.shop.goods.map(g => g.u ? { ...g, u: byId(g.u) } : g) } : null;
   r.battle = null;
   if (d.battle) r.battle = loadBattle(d.battle, r.members, r.items, r.med, r.relics);
@@ -2384,7 +2392,7 @@ function unitEnemy(e) {
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.9</span><span class="dim">試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.9.1</span><span class="dim">試作・数値は仮</span></div>`; return; }
   const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `${R.diff && R.diff !== "silver" ? `<span class="red">${dn.name}</span>` : ""}<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
@@ -2533,7 +2541,7 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.9", "sys");
+  print("VERSK QUARANTINE TERMINAL v1.9.1", "sys");
   print("BOOT... OK  /  RAID LINK... OK", "dim");
   print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
   print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
@@ -2598,9 +2606,9 @@ function relicPick() {
 function rewardSkill() {
   if (R.small && R.small.length) return smallPick();
   if (R.offer && R.offer.length) {
-    print("スキルを1つ覚えるか、好きなスキルを1段階強化する。");
+    print("スキルを1つ覚えるか、スキルを1段階強化する。");
     return menu("> スキル獲得", [statusOp(), { label: "見送る", sub: "+30cr", go: () => { R.takeSkill(null); route(); } },
-      ...(R.canUpgrade() ? [{ label: "好きなスキルを強化", sub: "今のスキルから1つ選んで1段階伸ばす", go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSkill("up", arg); route(); }, rewardSkill) }] : []),
+      ...(R.canUpgrade() ? [{ label: "スキルを強化", sub: "候補3つから1つ選んで1段階伸ばす", go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSkill("up", arg); route(); }, rewardSkill) }] : []),
       ...R.offer.map((o, i) => { const k = skillInfo(o.s); const full = o.u.skills.length >= SKILL_CAP;
         return { label: `${o.u.name}: ${k.name}${full ? "(入れ替え)" : ""}`, sub: `${k.cost}AP ${k.desc}`,
           go: () => full ? dropPick(o.u, k.name, drop => { print(`> ${o.u.name}: ${SKILLS[drop].name} を外して ${k.name} を習得`, "sys"); R.takeSkill(i, drop); route(); }, rewardSkill)
@@ -2610,21 +2618,21 @@ function rewardSkill() {
 }
 function smallPick() {
   print("戦いの中で少し成長した。1つ選ぶ。");
-  menu("> 成長", [statusOp(), ...R.small.map(o => o.k === "up" ? { label: "スキルを強化", sub: "好きなスキルを1段階伸ばす", dis: !R.canUpgrade(), go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSmall("up", arg); route(); }, smallPick) }
+  menu("> 成長", [statusOp(), ...R.small.map(o => o.k === "up" ? { label: "スキルを強化", sub: "候補3つから1つ選んで1段階伸ばす", dis: !R.canUpgrade(), go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSmall("up", arg); route(); }, smallPick) }
     : o.k === "hp" ? { label: "鍛える(最大HP+10)", sub: "1人を選んで最大HPと現在HPを+10", go: () => menu("> 誰を鍛える?", [{ label: "戻る", go: smallPick }, ...R.members.map(u => ({ label: `${u.name}  ${u.hp}/${u.max}`, go: () => { print(`> ${u.name} の最大HP+10`, "sys"); R.takeSmall("hp", u); route(); } }))]) }
     : o.k === "item" ? { label: `${ITEMS[o.item].name}を拾う`, sub: R.items.length >= ITEM_MAX ? "所持品がいっぱい" : ITEMS[o.item].desc, dis: R.items.length >= ITEM_MAX, go: () => { print(`> ${ITEMS[o.item].name}を手に入れた`, "sys"); R.takeSmall("item"); route(); } }
     : { label: `物資を漁る(+${o.v}cr)`, sub: "クレジットを得る", go: () => { print(`> +${o.v}cr`, "sys"); R.takeSmall("cr"); route(); } })]);
 }
-// 強化先を選ぶ(どのキャラのどのスキルでも。上限まで)
+// 強化先を選ぶ: 強化できるスキル(強化済みも含む)からランダムに出た3つの候補から1つ
 function upgradeOps(done) {
   const list = [];
-  for (const u of R.members) for (const s of u.skills) if (R.canLevel(u, s)) {
+  for (const { u, s } of R.upgradeCands()) {
     const now = skOf(u, s), nx = skillInfo(s, skLv(u, s) + 1);
     list.push({ label: `${u.name}: ${now.name} → ${nx.name}`, sub: `${nx.cost}AP ${nx.desc}`, go: () => done({ u, s }) });
   }
   return list;
 }
-function upgradePick(done, back) { menu("> 強化するスキル", [{ label: "戻る", go: back }, ...upgradeOps(done)]); }
+function upgradePick(done, back) { menu("> 強化するスキル(候補3つ)", [{ label: "戻る", go: back }, ...upgradeOps(done)]); }
 // 入れ替えで外すスキルを選ぶ(外したスキルの強化は失われる)
 function dropPick(u, newName, done, back) {
   menu(`> ${u.name}: ${newName} と入れ替えるスキル`, [{ label: "戻る", go: back },
@@ -2641,7 +2649,7 @@ function trader(keep) {
     let t, d;
     if (x.kind === "item") { t = ITEMS[x.item].name; d = ITEMS[x.item].desc; }
     if (x.kind === "skill") { const k = skillInfo(x.s); t = `${x.u.name}: ${k.name}${x.u.skills.length >= SKILL_CAP ? "(入れ替え)" : ""}`; d = `習得 ${k.cost}AP ${k.desc}`; }
-    if (x.kind === "upgrade") { t = "スキル強化"; d = "好きなスキルを1段階伸ばす"; }
+    if (x.kind === "upgrade") { t = "スキル強化"; d = "候補3つから1つ選んで1段階伸ばす"; }
     if (x.kind === "heal") { t = "治療"; d = "全員HP+40%、状態異常を治す"; }
     if (x.kind === "med") { t = "医療物資"; d = "+100"; }
     if (x.kind === "relic") { t = "◇" + relicLabel(x.relic); d = RELICS[x.relic].desc; }

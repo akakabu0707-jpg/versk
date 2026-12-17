@@ -212,7 +212,14 @@ class Run {
   // 強化できるか(段階の上限まで)
   canLevel(u, s) { return u.skills.includes(s) && skLv(u, s) < skillMaxLv(s); }
   canUpgrade() { return this.members.some(u => u.skills.some(s => this.canLevel(u, s))); }
-  levelUp(u, s, why = "") { if (!this.canLevel(u, s)) return false; u.up.push(s); this.stats.upgrades++; this.note(`${why}${u.name} の ${skillInfo(s, skLv(u, s)).name} に強化`); return true; }
+  // 強化の候補: 強化できるスキル(強化済みも含む)からランダムに3つ。一度出したら使うまで変わらない(選び直しで引き直せない)
+  upgradeCands() {
+    if (this.upCands && this.upCands.every(c => this.canLevel(c.u, c.s))) return this.upCands;
+    const all = []; for (const u of this.members) for (const s of u.skills) if (this.canLevel(u, s)) all.push({ u, s });
+    this.upCands = all.map(c => [this.rand(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]).slice(0, 3);
+    return this.upCands;
+  }
+  levelUp(u, s, why = "") { if (!this.canLevel(u, s)) return false; this.upCands = null; u.up.push(s); this.stats.upgrades++; this.note(`${why}${u.name} の ${skillInfo(s, skLv(u, s)).name} に強化`); return true; }
   // 覚える。枠が埋まっていれば drop を外して入れ替える(外したスキルの強化は失われる)
   learn(u, s, drop) {
     if (u.skills.includes(s)) return false;
@@ -468,7 +475,7 @@ function unlockName(u) { return u.kind === "char" ? u.key : `レリック「${RE
 // pref: 欲しいスキルの順(前ほど優先)。強化はいちばん数値の大きいスキルへ
 function autoGrow(r, pref = []) {
   if (r.relicOffer) r.chooseRelic(0);
-  const bestUp = () => { let best = null, bv = -1; for (const u of r.members) for (const s of u.skills) if (r.canLevel(u, s)) { const v = (SKILLS[s].val || 10) / Math.max(1, skOf(u, s).cost); if (v > bv) { bv = v; best = { u, s }; } } return best; };
+  const bestUp = () => { let best = null, bv = -1; for (const { u, s } of r.upgradeCands()) { const v = (SKILLS[s].val || 10) / Math.max(1, skOf(u, s).cost); if (v > bv) { bv = v; best = { u, s }; } } return best; };
   if (r.small) { const b = bestUp(); if (b && r.small.some(x => x.k === "up")) return r.takeSmall("up", b); return r.takeSmall("cr"); }
   if (r.offer && r.offer.length) {
     const rank = o => { const k = pref.indexOf(o.s); return k < 0 ? 40 : k; };
@@ -491,7 +498,7 @@ function saveRun(r) {
     offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, small: r.small || null,
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, small: r.small || null, upCands: r.upCands ? r.upCands.map(c => ({ u: c.u.id, s: c.s })) : null,
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -508,6 +515,7 @@ function loadRun(str) {
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   const byId = id => r.members.find(u => u.id === id) || null;
   r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s })) : null;
+  r.upCands = d.upCands ? d.upCands.map(c => ({ u: byId(c.u), s: c.s })) : null;
   r.shop = d.shop ? { ...d.shop, goods: d.shop.goods.map(g => g.u ? { ...g, u: byId(g.u) } : g) } : null;
   r.battle = null;
   if (d.battle) r.battle = loadBattle(d.battle, r.members, r.items, r.med, r.relics);
