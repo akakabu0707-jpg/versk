@@ -298,12 +298,15 @@ class Battle {
       victim = this.taunt; rate *= 0.65; note = `(${victim.name}が引きつけた)`;
     } else if (target.side === "ally" && single && this.taunt === target) { rate *= 0.65; note = "(挑発)"; }
     if (src.dazed) { rate *= 0.7; note += "(閃光)"; }
-    if (src.buff) { rate *= src.buff; note += "(スティム)"; }
+    if (src.buff) { rate *= src.buff; note += `(強化×${+src.buff.toFixed(2)})`; }
     if (src.staggered) { rate *= 0.5; note += "(よろめき)"; }
     if (victim.counter) { rate *= 0.75; note += "(構え)"; }
     if (victim.cut > 0) { rate *= 1 - victim.cut; note += "(防護)"; }
     if (victim.side === "ally" && src.side === "enemy" && victim.spotted > 0) { rate *= 1.3; note += "(捕捉)"; }
-    rate = this.mod(src.side === "ally" ? "dmgOut" : "dmgIn", rate, { src, victim, basic, single }); // レリック
+    { // レリック: 効いたものは名前をログに出す(数字がスキルの表示と違う理由が分かるように)
+      const nm = src.side === "ally" ? "dmgOut" : "dmgIn", ctx = { src, victim, basic, single };
+      for (const r of this.relics) { const f = RELICS[r] && RELICS[r].mod && RELICS[r].mod[nm]; if (!f) continue; const r0 = rate; rate = f(rate, this, ctx); if (rate !== r0) note += `(${RELICS[r].name})`; }
+    }
     const shieldTank = pierce ? null : this.party.find(u => u.shield && u.hp > 0);
     if (pierce) { /* 貫通: 盾・援護防御を無視 */ }
     else if (target.side === "ally" && shieldTank && shieldTank !== target) {
@@ -320,7 +323,7 @@ class Battle {
     }
     { const r0 = rate; rate = this.tmod(src, "dmgOut", rate, { target: victim, basic, single }); if (rate !== r0) note += `(${traitOf(src).name})`;
       const r1 = rate; rate = this.tmod(victim, "dmgIn", rate, { src, basic, single }); if (rate !== r1) note += `(${traitOf(victim).name})`; }
-    if (victim.side === "enemy" && victim.mark > 0) { rate *= 1 + victim.markV / 100; note += "(マーク)"; }
+    if (victim.side === "enemy" && victim.mark > 0) { rate *= 1 + victim.markV / 100; note += `(マーク+${victim.markV}%)`; }
     if (victim.inCover) { rate *= 0.5; note += "(遮蔽)"; }
     if (victim.fleeing) { rate *= 0.5; note += "(逃げ腰)"; }
     if (victim.far && basic) { rate *= 0.5; note += "(遠距離)"; }
