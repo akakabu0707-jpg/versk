@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#000000">
-<title>VERSK 封鎖区画</title>
+<meta name="theme-color" content="#0d0b09">
+<title>THRONELESS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@400;700&family=Klee+One:wght@600&display=swap" rel="stylesheet">
 <style>
 /* VOICE: 野戦用の古いモノクロ端末。白い燐光、静かで、危険だけが赤く点滅する
    IDEA: 防水ケースに入ったモノクロのブラウン管。上に計器、中央にログ、右下に親指で押すキー
@@ -138,6 +138,127 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
 
 </div></div></div>
 
+<style>
+/* ==== THRONELESS: 暗い手記 ====
+   VOICE: 登攀者の手記。焼けて黒ずんだ紙に、骨色のインクで書きつけていく
+   COLOUR: 紙 #1d1914 / インク #d8cfba / 褪せたインク #8d8471 / 血 #b4473a / 回復 #93a682
+   TYPE: 見出し・名前・選択肢 = Zen Old Mincho / 本文・数字 = Klee One(手書き)
+   MOTION: 押したときのインクの線だけ。他は静か */
+:root{--bg:#060504;--paper:#1d1914;--ink:#d8cfba;--ink2:#8d8471;--ink3:rgba(216,207,186,.09);--sh:#b4473a;--grn:#93a682;
+  --w:var(--ink);--w2:var(--ink2);--w3:#4a4338;--r:var(--sh);--c:var(--grn);--y:var(--ink)}
+html,body{background:var(--bg)}
+body{font:600 16px/1.6 "Klee One","Hiragino Mincho ProN","Yu Mincho",serif;color:var(--ink)}
+.mc,.hl .map,.ttl b,.u .n b,.op b,.ln.head{font-family:"Zen Old Mincho","Hiragino Mincho ProN","Yu Mincho",serif}
+.crt{background:
+  radial-gradient(34% 20% at 80% 62%,rgba(0,0,0,.35),transparent 70%),
+  radial-gradient(24% 13% at 14% 28%,rgba(0,0,0,.28),transparent 70%),
+  radial-gradient(30% 16% at 60% 12%,rgba(90,70,45,.10),transparent 70%),
+  radial-gradient(120% 90% at 50% 45%,#221d17 0%,#1a1612 60%,#0d0b09 100%);
+  border-radius:0;box-shadow:none}
+@media(min-width:580px){.crt{border:0;box-shadow:0 20px 60px #000}}
+.fx .crt *{text-shadow:none}
+.fx .bar,.fx .op,.fx .bar i,.fx .en .bar i{box-shadow:none}
+.fx .crt::after{background:radial-gradient(ellipse at center,transparent 62%,rgba(0,0,0,.55) 100%);animation:none}
+.fx .crt::before{background:var(--grain,none);background-size:160px 160px;opacity:.35;mix-blend-mode:screen}
+/* 余白線 = 塔。目盛り4つが層、インクの点が今いる位置 */
+.tower{position:absolute;left:22px;top:0;bottom:0;width:1px;background:rgba(180,71,58,.38);z-index:7;pointer-events:none}
+.tower i{position:absolute;left:-4px;width:9px;height:1px;background:rgba(180,71,58,.55)}
+.tower b{position:absolute;left:-4px;width:9px;height:9px;border-radius:50% 45% 55% 50%;background:var(--ink);transition:top .8s ease}
+/* 見出し */
+.hud{border:0}
+.hud .sc{padding:16px 16px 4px 34px}
+.hl{align-items:baseline;margin-bottom:10px;border-bottom:1px solid var(--ink3);padding-bottom:6px;flex-wrap:nowrap}
+.hl .loc{display:flex;align-items:baseline;gap:12px;min-width:0}
+.hl .lay{font-size:13px;color:var(--ink2);letter-spacing:.1em;white-space:nowrap}
+.hl .map{font-size:21px;letter-spacing:.08em;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hl .gold{font-size:13.5px;color:var(--ink2);white-space:nowrap}
+.ttl{padding:22px 0 0;text-align:center}
+.ttl b{display:block;font-weight:700;font-size:34px;letter-spacing:.32em;margin-right:-.32em}
+.ttl span{display:block;margin-top:8px;font-size:12.5px;color:var(--ink2);letter-spacing:.08em}
+.colh{display:none}
+.cols{gap:16px}
+.u{border:0;border-radius:0;padding:2px 4px 6px;margin-bottom:6px;background:none}
+.u .n b{font-weight:700;font-size:17px;letter-spacing:.05em}
+.u .n span{font-size:13px;color:var(--ink2);align-self:flex-end}
+.u.en .n b{color:var(--ink)}
+.u.now{border-color:transparent}
+.u.now .n b::before{content:"";display:inline-block;width:11px;height:2px;background:var(--ink);vertical-align:6px;margin-right:6px;transform:rotate(-8deg)}
+.bar{height:2px;border:0;background:rgba(216,207,186,.10);margin:4px 0 3px}
+.bar i{inset:0 auto 0 0;background:var(--ink);border-radius:1px;transition:width .35s ease}
+.en .bar{border:0}.en .bar i{background:var(--sh)}
+.u .x{font-size:12.5px;color:var(--ink2);font-weight:600}
+.u .x .red,.u .x .red.blink{color:var(--sh)}
+.u .x .cy{color:var(--grn)}.u .x .yl{color:var(--ink)}
+.u.dead{opacity:1}
+.u.dead .n b,.u.dead .n span{color:var(--ink2)}
+.u.dead .n b{position:relative}
+.u.dead .n b::after{content:"";position:absolute;left:-4px;right:-6px;top:52%;height:2px;background:var(--ink);transform:rotate(-3deg);opacity:.85}
+.u.dead .bar{visibility:hidden}
+.rl{font-size:13px;color:var(--ink2);line-height:1.55}
+.rl .cy{color:var(--ink)}
+.hud.more .sc::after{color:var(--ink2);animation:none}
+/* 行動中・被弾などの演出(色と小さな動きだけ) */
+.u.acting,.u.tgt{border-color:transparent;background:radial-gradient(closest-side,rgba(216,207,186,.09),transparent)}
+.u .actl,.u .actl.aoe,.gmark{border:0;padding:0;margin-right:4px;font-size:12px;color:var(--ink2)}
+.u .actl.aoe{color:var(--sh)}
+.u.hit{animation:hitJ .45s 1}
+@keyframes hitJ{20%{transform:translateX(-3px)}45%{transform:translateX(3px)}70%{transform:translateX(-1px)}}
+.u.hit .n b{animation:hitC .6s 1}
+@keyframes hitC{0%,50%{color:var(--sh)}}
+.en.hit{animation:hitJ .45s 1}
+.u.heal{animation:none}.u.heal .n b{animation:healC .9s 1}
+@keyframes healC{0%,40%{color:var(--grn)}}
+.u.guard{animation:none}
+.u.miss{animation:miss .6s 1}
+.u.down{animation:none}
+.u.debuff{animation:none}.u.debuff .n b{animation:hitC .9s 1}
+.pop{font:700 19px "Zen Old Mincho",serif;animation:pop 1.1s ease-out forwards}
+.pop.b{--pc:var(--ink2)}
+/* 本文 = ログ。罫線入り */
+.log{font-size:15.5px}
+.log .sc{padding:6px 16px 10px 34px;line-height:30px;background-image:repeating-linear-gradient(180deg,transparent 0 29px,var(--ink3) 29px 30px);background-attachment:local;background-position:0 12px}
+.ln{min-height:30px;white-space:pre;word-break:normal;overflow:visible}
+.ln.old{color:var(--ink2)}
+.ln.head{color:var(--ink2);font-size:13px;letter-spacing:.14em;margin-top:0}.ln.old.head{color:#6d6656}
+.ln.hurt,.ln.warn,.ln.down{color:var(--sh)}.ln.old.hurt,.ln.old.warn,.ln.old.down{color:#7d3b32}
+.ln.heal{color:var(--grn)}.ln.old.heal{color:#68745c}
+.ln.miss,.ln.sys,.ln.look,.ln.note,.ln.dim{color:var(--ink2)}.ln.old.sys,.ln.old.look,.ln.old.note{color:#6d6656}
+.ln.skill,.ln.deal,.ln.appear{color:var(--ink)}
+.ln.note{font-size:14px}
+.cur::after{content:none}
+/* 選択肢: 箱を使わない。右寄せの文字の列 */
+.menu{border-top:0}
+.menu .sc{padding:4px 16px 20px 34px;gap:2px}
+.mt{font-size:13px;color:var(--ink2);margin-bottom:4px;letter-spacing:.04em}
+.tally s{display:inline-block;width:2px;height:13px;background:var(--ink);margin-left:5px;vertical-align:-1px;transform:rotate(6deg);text-decoration:none}
+.tally s.o{background:rgba(216,207,186,.16)}
+.ops{gap:4px;width:min(90%,420px)}
+.op{border:0;border-radius:0;background:none;min-height:0;padding:6px 14px 6px 10px;color:var(--ink);line-height:1.35}
+.op b{font-weight:700;font-size:18px;letter-spacing:.05em;position:relative;display:inline-block}
+.op small{font-size:12.5px;color:var(--ink2);margin-top:5px;font-weight:600}
+.op:active,.op:focus-visible{background:none;color:var(--ink);outline:none}
+.op:active small,.op:focus-visible small{color:var(--ink2)}
+.op:disabled{opacity:.32}
+.op.main,.op.warn{border:0;background:none;color:var(--ink)}
+.op.main small{color:var(--ink2)}
+.op.warn b{color:var(--sh)}
+.op.on b::before{content:"";display:inline-block;width:11px;height:2px;background:var(--ink);vertical-align:6px;margin-right:8px;transform:rotate(-8deg)}
+.op.kb{box-shadow:none}
+.op.kb b::before{content:none}
+/* 押したとき: 文字が一瞬明るくなり、下にインクの線が右から左へ。ほかの選択肢は薄れる */
+.op b::after{content:"";position:absolute;right:-4px;bottom:-2px;height:2px;width:calc(100% + 8px);background:var(--ink);transform-origin:right center;transform:scaleX(0) rotate(-1.2deg);border-radius:2px;opacity:.9}
+.op.pressed b{animation:inkB .5s ease-out}
+.op.pressed b::after{transition:transform .2s cubic-bezier(.2,.7,.3,1) .06s;transform:scaleX(1) rotate(-1.2deg)}
+@keyframes inkB{0%{color:var(--ink)}25%{color:#fff6e6;transform:translateX(-3px)}100%{color:var(--ink);transform:none}}
+.menu.chosen .op:not(.pressed){opacity:.25;transition:opacity .2s ease .12s}
+.keys{display:none}
+/* PCのキーボード操作のときだけ、選んでいる項目に線を出す */
+@media (hover:hover) and (pointer:fine){
+  .keys{display:block;color:var(--w3)}
+  .op.kb b::after{transform:scaleX(1) rotate(-1.2deg);opacity:.45}
+}
+.crt.shake{animation:shake .3s}
+</style>
 <script>
 /*ENGINE*/
 </script>
@@ -162,7 +283,7 @@ let META = newMeta();
 try { const m = JSON.parse(localStorage.getItem(META_KEY) || "null"); if (m && m.v === newMeta().v) META = { ...newMeta(), ...m }; } catch (e) {}
 const saveMeta = () => { try { localStorage.setItem(META_KEY, JSON.stringify(META)); } catch (e) {} };
 const charOpen = n => isUnlocked(META, "char", n);
-try { const p = JSON.parse(localStorage.getItem("versk-term-party") || "null"); if (Array.isArray(p) && p.length === 3 && p.every(n => PARTY_ALL.some(q => q.name === n) && charOpen(n))) party = p; } catch (e) {}
+try { const p = JSON.parse(localStorage.getItem("versk-term-party") || "null"); if (Array.isArray(p) && p.length === 3 && p.every(n => PARTY_ALL.some(q => (q.key || q.name) === n) && charOpen(n))) party = p; } catch (e) {}
 
 // ---------- スクロール(ネイティブ。下に続きがあるかの目印だけ付ける) ----------
 function scroller(outer) {
@@ -181,7 +302,28 @@ const hudS = scroller($("hudV")), logS = scroller($("logV")), menuS = scroller($
 // ---------- ログ(1文字ずつ打ち出す。行ごとに演出を呼べる) ----------
 const logEl = $("log"), queue = [];
 let typing = false, skip = false, idleFns = [];
-function print(t, cls = "", on, wait, li) { queue.push({ t, cls, on, wait, li }); if (!typing) pump(); }
+// 1行は全角21文字まで。長い文は句読点で区切って次の行へ送る(折り返しで2行目に入らないように)
+const LINE_W = 21;
+function splitLine(t) {
+  if (textW(t) <= LINE_W) return [t];
+  const out = []; let cur = "";
+  const parts = t.match(/[(（]?[^。、・/(（]+[。、・/]?/g) || [t]; // 句読点の後と、かっこの前で区切れる
+  for (const p of parts) {
+    if (cur && textW(cur + p) > LINE_W) { out.push(cur); cur = ""; }
+    if (textW(p) > LINE_W) { let s = p; while (textW(s) > LINE_W) { let i = 0, w = 0; for (const c of s) { w += textW(c); if (w > LINE_W) break; i += c.length; } out.push(s.slice(0, i)); s = s.slice(i); } cur = s; }
+    else cur += p;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+function print(t, cls = "", on, wait, li) {
+  t = String(t);
+  if (/\bhead\b/.test(cls)) t = t.replace(/^[─—*\s]+|[─—*\s]+$/g, "");
+  t = t.replace(/^\*{3}\s*|\s*\*{3}$/g, "").replace(/^> /, "— ");
+  const ls = splitLine(t);
+  ls.forEach((x, k) => queue.push({ t: x, cls: k ? cls + " cont" : cls, on: k ? null : on, wait: k < ls.length - 1 ? 0 : wait, li }));
+  if (!typing) pump();
+}
 function trim() { while (logEl.children.length > 220) logEl.firstChild.remove(); }
 function toBottom() { logS.bottom(); }
 function pump() {
@@ -212,48 +354,54 @@ const disp = new Map(); // 演出中に表示するHP(解決結果を1行ずつ�
 let actingId = null, actingAoe = false; // 演出中: いま行動しているキャラと、それが全体攻撃か
 const hpOf = u => disp.has(u.id) ? disp.get(u.id) : u.hp;
 const bar = (u) => `<span class="bar"><i style="width:calc(${Math.max(0, hpOf(u)) / u.max * 100}% - 2px)"></i></span>`;
-const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `射撃→${a.target.name}` : a.kind === "guard" ? "ガード"
+const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `攻撃→${a.target.name}` : a.kind === "guard" ? "ガード"
   : a.kind === "item" ? ITEMS[a.item].name + (a.target ? `→${a.target.name}` : "") : skOf(a.actor, a.skill).name + (a.target ? `→${a.target.name}` : "");
 
 // ---------- HUD(左=味方、右=敵 / 戦闘外は右に所持品とレリック) ----------
 function unitAlly(u, i) {
   const a = B && sel[i], aimed = B && !B.result && !playing && B.threatened(u);
-  const st = [u.stunNow && B && !B.result ? "<span class=red>気絶</span>" : "", u.suppressed && B && !playing ? "<span class=red>制圧</span>" : "", u.bleed ? "<span class=red>出血</span>" : "", u.fract ? "<span class=red>骨折</span>" : "", aimed ? "<span class=red>◆狙</span>" : "", B && !B.result && !playing && u.hp > 0 && u.noGuard ? "<span class=red>ガード不可</span>" : "", B && !B.result && !playing && u.hp > 0 && u.locked ? "<span class=red>スキル封じ</span>" : "", B && !B.result && u.hp > 0 && artilleryOn(B, u) ? "<span class=\"red blink\">砲撃目標</span>" : "", B && !B.result && u.hp > 0 && u.spotted > 0 ? "<span class=red>捕捉</span>" : ""].filter(Boolean).join(" ");
+  const st = [u.stunNow && B && !B.result ? "<span class=red>気絶</span>" : "", u.suppressed && B && !playing ? "<span class=red>足止め</span>" : "", u.bleed ? "<span class=red>出血</span>" : "", u.fract ? "<span class=red>骨折</span>" : "", aimed ? "<span class=red>狙われている</span>" : "", B && !B.result && !playing && u.hp > 0 && u.noGuard ? "<span class=red>ガード不可</span>" : "", B && !B.result && !playing && u.hp > 0 && u.locked ? "<span class=red>封印</span>" : "", B && !B.result && u.hp > 0 && artilleryOn(B, u) ? "<span class=\"red blink\">投石の的</span>" : "", B && !B.result && u.hp > 0 && u.spotted > 0 ? "<span class=red>嗅ぎ付け</span>" : ""].filter(Boolean).join(" ");
   const act = playing && actingId === u.id;
   const sub = a && !playing ? `<span class="cy">${esc(actText(a))}</span>` : (act ? `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>` : "") + (u.guard && playing ? `<span class="gmark">防御</span>` : "");
   const cur = B && screen === "battle" && !playing && i === ci && u.hp > 0 && !B.result;
-  return `<div class="u ${hpOf(u) <= 0 ? "dead" : ""} ${cur ? "now" : ""} ${act ? "acting" : ""}" data-id="${u.id}"><div class="n"><b>${cur ? "▶" : ""}${esc(u.name)}</b><span>${Math.max(0, hpOf(u))}</span></div>${bar(u)}<div class="x">${st} ${sub}</div></div>`;
+  return `<div class="u ${hpOf(u) <= 0 ? "dead" : ""} ${cur ? "now" : ""} ${act ? "acting" : ""}" data-id="${u.id}"><div class="n"><b>${esc(u.name)}</b><span>${Math.max(0, hpOf(u))}</span></div>${bar(u)}<div class="x">${st} ${sub}</div></div>`;
 }
 function unitEnemy(e) {
   const its = B.intents.filter(a => a.actor === e);
   let x = "";
-  if (hpOf(e) <= 0) x = e.escaped ? "逃走" : "撃破";
+  if (hpOf(e) <= 0) x = e.escaped ? "逃げた" : "";
   else if (playing && actingId === e.id) x = `<span class="actl ${actingAoe ? "aoe" : ""}">${actingAoe ? "全体" : "行動"}</span>`;
   else if (playing && e.guard) x = `<span class="gmark">防御</span>`;
   else if (its.length && !B.result && !playing) x = its.map(it => { const s = B.intentShort(it); return `<span class="${s.warn === 2 ? "red blink" : s.warn ? "red" : ""}">${esc(s.t)}</span>`; }).join(" / ");
-  const extra = (e.mark > 0 && e.hp > 0 ? " <span class=yl>◎</span>" : "") + (e.bonus ? ` 攻+${e.bonus}` : "") + (e.armor > 0 ? ` <span class=dim>装${e.armor}</span>` : "") + (e.poison > 0 ? ` <span style="color:#c58cff">毒${e.poison}</span>` : "") + (e.lacer > 0 ? ` <span class=red>出血${e.lacer}</span>` : "") + (e.shellIn > 0 ? ` <span class="red blink">砲撃${e.shellIn === 1 ? "着弾" : "予定"}</span>` : "")
+  const extra = (e.mark > 0 && e.hp > 0 ? " <span class=yl>印</span>" : "") + (e.bonus ? ` 攻+${e.bonus}` : "") + (e.armor > 0 ? ` <span class=dim>装${e.armor}</span>` : "") + (e.poison > 0 ? ` <span style="color:#c58cff">毒${e.poison}</span>` : "") + (e.lacer > 0 ? ` <span class=red>出血${e.lacer}</span>` : "") + (e.shellIn > 0 ? ` <span class="red blink">投石${e.shellIn === 1 ? "直前" : "予定"}</span>` : "")
     // 受けるダメージが減っている状態(ログの数字がスキルの数字より小さくなる理由)
-    + (e.inCover ? " <span class=cy>遮蔽(半減)</span>" : "") + (e.cut > 0 ? ` <span class=cy>防護-${Math.round(e.cut * 100)}%</span>` : "") + (e.fleeing ? " <span class=cy>逃げ腰(半減)</span>" : "") + (e.far ? " <span class=dim>遠(通常攻撃は半減)</span>" : "");
+    + (e.inCover ? " <span class=cy>物陰(半減)</span>" : "") + (e.cut > 0 ? ` <span class=cy>防護-${Math.round(e.cut * 100)}%</span>` : "") + (e.fleeing ? " <span class=cy>逃げ腰(半減)</span>" : "") + (e.far ? " <span class=dim>遠(通常攻撃は半減)</span>" : "");
   return `<div class="u en ${hpOf(e) <= 0 ? "dead" : ""} ${playing && actingId === e.id ? "acting" : ""}" data-id="${e.id}"><div class="n"><b>${esc(e.name)}</b><span>${Math.max(0, hpOf(e))}</span></div>${bar(e)}<div class="x">${hpOf(e) > 0 && extra ? `<span class="tags">${extra.trim()}</span> ` : ""}${x}</div></div>`;
 }
 function hud() {
   const h = $("hud");
-  if (screen === "title" || !R) { h.innerHTML = `<div class="hl"><span>VERSK 封鎖区画 v1.9.3</span><span class="dim">試作・数値は仮</span></div>`; return; }
-  const fr = R.stage <= LAST_STAGE ? `<span class="${R.frags >= FRAG_NEED ? "cy" : "dim"}">断片${R.frags || 0}/${FRAG_NEED}</span>` : "";
+  tower();
+  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.0.0 試作・数値は仮</span></div>`; return; }
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
-  const top = `${R.diff && R.diff !== "silver" ? `<span class="red">${dn.name}</span>` : ""}<span>S${R.stage} ${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}</span><span class="dim">${esc(MAPS[R.map].name)}</span>${fr}<span class="yl">${R.rub}cr</span>`;
+  const top = `<span class="loc"><span class="lay">${LAYER[R.stage]}${R.diff && R.diff !== "silver" ? `・${dn.name}` : ""}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="gold">${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}　銀片 ${R.rub}</span>`;
   if (screen === "battle" && B) {
     const free = B.ap - sel.reduce((s, a) => s + (a ? B.cost(a) : 0), 0);
-    const pips = "■".repeat(Math.max(0, free)) + `<span class="dim">${"▧".repeat(B.ap - free)}${"□".repeat(Math.max(0, B.apMax() - B.ap))}</span>`;
-    h.innerHTML = `<div class="hl">${top}<span>AP <span class="pips">${pips}</span></span></div>
+    h.innerHTML = `<div class="hl">${top}</div>
       <div class="cols ${B.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${B.party.map(unitAlly).join("")}</div>
       <div><div class="colh e">敵</div>${B.enemies.map(unitEnemy).join("")}</div></div>`;
     return;
   }
-  h.innerHTML = `<div class="hl">${top}<span class="dim">物資${R.items.length}/5</span></div>
+  h.innerHTML = `<div class="hl">${top}</div>
     <div class="cols"><div><div class="colh">味方</div>${R.members.map(u => unitAlly(u, -1)).join("")}</div>
-    <div><div class="colh e">装備</div><div class="rl">${R.items.map(k => esc(ITEMS[k].name)).join("<br>") || "物資なし"}</div>
+    <div><div class="colh e">装備</div><div class="rl"><span class="dim">物資 ${R.items.length}/5</span><br>${R.items.map(k => esc(ITEMS[k].name)).join("<br>") || "物資なし"}</div>
     ${R.relics.length ? `<div class="rl" style="margin-top:4px">${R.relics.map(r => `<span class="cy">◇${esc(RELICS[r].name)}</span>`).join("<br>")}</div>` : ""}</div></div>`;
+}
+// 塔の線: 左の余白。目盛り4つが層、インクの点が今いる位置(下から登る)
+function tower() {
+  let t = document.querySelector(".tower");
+  if (!t) { t = document.createElement("div"); t.className = "tower"; let h = ""; for (let i = 0; i <= 4; i++) h += `<i style="top:calc(${100 - i * 25}% - 1px)"></i>`; t.innerHTML = h + "<b></b>"; $("crt").appendChild(t); }
+  const p = !R ? 0 : Math.min(1, ((R.stage - 1) + Math.min(R.step, R.steps) / (R.steps + 1)) / 4);
+  t.querySelector("b").style.top = `calc(${(1 - p) * 100}% - 5px)`;
 }
 // 演出: 対象を点滅させ、ダメージ数字を浮かべる
 function playFx(f) {
@@ -282,11 +430,11 @@ function persist() {
 function savedRun() { try { const s = localStorage.getItem(SAVE_KEY); return s ? loadRun(s) : null; } catch (e) { return null; } }
 function resume() {
   const r = savedRun(); if (!r) { print("保存データを読めなかった。", "warn"); return title(); }
-  R = r; ageLog(); print(`── 再開: ${R.members.map(u => u.name).join(" / ")} ──`, "head");
+  R = r; ageLog(); print(`再開: ${R.members.map(u => u.name).join("・")}`, "head");
   if (R.phase !== "battle") return route();
   B = R.battle; screen = "battle"; logIdx = B.log.length; disp.clear();
-  print(`${({ battle: "戦闘", elite: "強敵", boss: "ボス戦" })[R.battleKind]}の途中から(ターン${B.turn})`, "dim");
-  if (B.result) { hud(); return menu("> 戦闘終了", [{ label: B.result === "win" ? "戦利品へ ▶" : "結果 ▶", cls: "main", go: () => { R.endBattle(); B = null; route(); } }]); }
+  print(`${({ battle: "戦闘", elite: "強敵", boss: "ボス戦" })[R.battleKind]}の途中から(${B.turn}巡目)`, "dim");
+  if (B.result) { hud(); return menu("戦闘終了", [{ label: B.result === "win" ? "戦利品へ" : "結果へ", cls: "main", go: () => { R.endBattle(); B = null; route(); } }]); }
   sel = B.party.map(u => u.hp > 0 && u.stunNow ? { actor: u, kind: "wait" } : null); pending = null; ci = nextIdx(-1);
   choose();
 }
@@ -300,7 +448,7 @@ function menu(title, list, keep) {
   if (R && !playing) persist();
   kb = -1; for (let i = list.length - 1; i >= 0; i--) if (!list[i].dis) { kb = i; break; }
   if (keep && prevKb >= 0 && prevKb < list.length && !list[prevKb].dis) kb = prevKb; // 同じ画面の描き直しでは位置を保つ
-  $("menu").innerHTML = `<div class="mt">${esc(title)}</div><div class="ops">${list.map((o, i) =>
+  $("menu").innerHTML = `<div class="mt">${typeof title === "object" ? title.html : esc(title)}</div><div class="ops">${list.map((o, i) =>
     `<button class="op ${o.cls || ""} ${i === kb ? "kb" : ""}" data-i="${i}" ${o.dis ? "disabled" : ""}><b>${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("")}</div>`
     + `<div class="keys">W/S: 選ぶ  Shift: 決定</div>`;
   if (keep) menuS.y = prevY; else menuS.bottom();
@@ -324,61 +472,70 @@ document.addEventListener("keydown", e => {
   else if (k === "Shift" || k === "Enter") {
     e.preventDefault();
     const o = ops[kb]; if (!o || o.dis) return;
-    if (!o.keep) flush(); o.go();
+    const b = $("menu").querySelector(`.op[data-i="${kb}"]`); if (b) press(b, o); else { if (!o.keep) flush(); o.go(); }
   }
   else if (k === " ") { e.preventDefault(); flush(); }
 });
+// 押したとき: インクの線を引いてから進む(約0.2秒)。連打は無視
+let pressLock = false;
+function press(b, o) {
+  if (pressLock) return;
+  if (!o.keep) flush();
+  if (!PREF.fx || o.keep || matchMedia("(prefers-reduced-motion: reduce)").matches) return o.go();
+  pressLock = true; b.classList.add("pressed"); $("menu").classList.add("chosen");
+  setTimeout(() => { pressLock = false; $("menu").classList.remove("chosen"); o.go(); }, 210);
+}
 $("menu").addEventListener("click", e => {
   const b = e.target.closest(".op"); if (!b || b.disabled) return;
-  kb = +b.dataset.i; const o = ops[kb]; if (!o.keep) flush(); o.go();
+  kb = +b.dataset.i; press(b, ops[kb]);
 });
 
 // ---------- タイトル ----------
 function title() {
   screen = "title"; R = null; B = null; hud(); hudS.top();
   const sv = savedRun();
-  menu("> VERSK", [
+  menu("", [
     { label: `実績 ${META.unlocked.length}/${UNLOCKS.length}`, sub: "解放条件と記録", go: () => { showMeta(); } },
     { label: "設定", sub: "画面効果・文字送り・戦闘のテンポ", go: settings },
-    { label: "出撃", sub: sv ? "新しく始める(保存中の続きは消える)" : "難易度と分隊を選んで出撃", cls: sv ? "" : "main", go: difficulty },
-    ...(sv ? [{ label: "続きから ▶", sub: `${(DIFFS.find(d => d.id === sv.diff) || DIFFS[0]).name} / ${sv.members.map(u => u.name).join("・")} / S${sv.stage} ${sv.step >= sv.steps ? "ボス" : `地点${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
+    { label: "挑む", sub: sv ? "新しく始める(保存中の続きは消える)" : "難易度と三人を選んで登る", cls: sv ? "" : "main", go: difficulty },
+    ...(sv ? [{ label: "続きから", sub: `${(DIFFS.find(d => d.id === sv.diff) || DIFFS[0]).name} / ${sv.members.map(u => u.name).join("・")} / ${LAYER[sv.stage]} ${sv.step >= sv.steps ? "ボス" : `${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
   ]);
 }
 const TEMPO = { 0: "はやい", 1: "ふつう", 2: "ゆっくり" };
 function settings(keep) {
-  menu("> 設定", [
-    { label: "◀ 戻る", go: title },
-    { label: `画面効果: ${PREF.fx ? "ON" : "OFF"}`, sub: "光のにじみ・周辺減光・映り込み・ちらつき", go: () => { PREF.fx = !PREF.fx; savePref(); applyFx(); settings(true); } },
+  menu("設定", [
+    { label: "戻る", go: title },
+    { label: `画面効果: ${PREF.fx ? "ON" : "OFF"}`, sub: "紙の質感・染み・押したときの線", go: () => { PREF.fx = !PREF.fx; savePref(); applyFx(); settings(true); } },
     { label: `文字送り: ${PREF.speed ? (PREF.speed > 20 ? "ゆっくり" : "ふつう") : "なし"}`, sub: "ログをタップすると早送り", go: () => { PREF.speed = PREF.speed === 14 ? 30 : PREF.speed === 30 ? 0 : 14; savePref(); settings(true); } },
     { label: `戦闘のテンポ: ${TEMPO[PREF.tempo]}`, sub: "攻撃・ガード・デバフを1つずつ見せる間(ま)", go: () => { PREF.tempo = (PREF.tempo + 1) % 3; savePref(); settings(true); } },
   ], keep);
 }
 let diffSel = "silver";
 function difficulty() {
-  print("── 難易度 ──", "head");
-  menu("> 難易度を選ぶ", [
-    { label: "◀ 戻る", go: title },
+  print("難易度", "head");
+  menu("難易度を選ぶ", [
+    { label: "戻る", go: title },
     ...DIFFS.slice().reverse().map(d => {
-      // 表示名は DIFFS.name(PATROL / LOCKDOWN / BLACKOUT。名前は仮)
+      // 表示名は DIFFS.name(巡礼 / 苦行 / 殉教。名前は仮)
       const open = diffOpen(META, d.id), prev = DIFFS.find(x => x.id === d.need);
-      return { label: open ? d.name : `[×] ${d.name}`, sub: !open ? `${prev.name}で真のクリア(Exodus Portを突破)すると解放` : d.ready ? d.desc : "解放済み・中身は準備中",
+      return { label: open ? d.name : `[×] ${d.name}`, sub: !open ? `${prev.name}で頂にたどり着くと解放` : d.ready ? d.desc : "解放済み・中身は準備中",
         dis: !open || !d.ready, cls: open && d.ready ? "main" : "", go: () => { diffSel = d.id; print(`> ${d.name}`, "sys"); squad(); } };
     }),
   ]);
 }
 function squad(keep) {
-  if (!keep) print("── 分隊を編成(3人) ──", "head");
-  menu(`> 分隊を編成 ${party.length}/3`, [
-    { label: "◀ 戻る", go: difficulty },
-    ...PARTY_ALL.map(p => !charOpen(p.name) ? { label: `[×] ${p.name}`, sub: (u => `未解放: ${u.cond}${u.need > 1 ? `(${Math.min(u.val(metaTotals(META)), u.need)}/${u.need})` : ""}`)(unlockOf("char", p.name)), dis: true } : ({ label: `${party.includes(p.name) ? "[■]" : "[ ]"} ${p.name}`, sub: `${p.fac} ${p.role} HP${p.hp}・${p.note}${p.trait ? `・特性「${TRAITS[p.trait].name}」` : ""}`, cls: party.includes(p.name) ? "on" : "",
-      go: () => { if (party.includes(p.name)) party = party.filter(x => x !== p.name); else if (party.length < 3) party = PARTY_ALL.map(q => q.name).filter(x => x === p.name || party.includes(x)); else print("3人まで。先に誰かを外す。", "warn"); squad(true); } })),
-    { label: party.length === 3 ? "出撃 ▶" : `あと${3 - party.length}人`, sub: savedRun() ? "保存中の続きは消える" : "", cls: "main", dis: party.length !== 3, go: startRun },
+  if (!keep) print("三人を選ぶ", "head");
+  menu(`同行者 ${party.length}/3`, [
+    { label: "戻る", go: difficulty },
+    ...PARTY_ALL.map(p => !charOpen(p.key) ? { label: "?", sub: (u => `未解放: ${u.cond}${u.need > 1 ? `(${Math.min(u.val(metaTotals(META)), u.need)}/${u.need})` : ""}`)(unlockOf("char", p.key)), dis: true } : ({ label: p.name, sub: `${p.role}・HP${p.hp}・${p.note}${p.trait ? `・特性「${TRAITS[p.trait].name}」` : ""}`, cls: party.includes(p.key) ? "on" : "", keep: true,
+      go: () => { if (party.includes(p.key)) party = party.filter(x => x !== p.key); else if (party.length < 3) { party = PARTY_ALL.map(q => q.key).filter(x => x === p.key || party.includes(x)); print(`${p.name}　${p.look}`, "dim"); } else print("三人まで。先に誰かを外す。", "warn"); squad(true); } })),
+    { label: party.length === 3 ? "登る" : `あと${3 - party.length}人`, sub: savedRun() ? "保存中の続きは消える" : "", cls: "main", dis: party.length !== 3, go: startRun },
   ], keep);
 }
 function showMeta() {
   const t = metaTotals(META);
-  print("── 実績 ──", "head");
-  print(`出撃${t.runs} / 脱出${t.clears}(真のクリア${t.trueClears}) / 強敵撃破${t.elites} / ボス撃破${Object.values(t.bossKills).reduce((a, b) => a + b, 0)}回 / OBSIDIAN撃破${t.obsKills}`, "dim");
+  print("実績", "head");
+  print(`挑戦${t.runs}・頂${t.clears}・強敵${t.elites}・ボス${Object.values(t.bossKills).reduce((a, b) => a + b, 0)}・衛士${t.obsKills}`, "dim");
   for (const u of UNLOCKS) { const ok = META.unlocked.includes(u.id), n = Math.min(u.val(t), u.need); print(`${ok ? "◆" : "◇"} ${u.cond}${!ok && u.need > 1 ? `(${n}/${u.need})` : ""} → ${ok ? unlockName(u) : "???"}`, ok ? "heal" : "dim"); }
 }
 function syncMeta() {
@@ -387,10 +544,9 @@ function syncMeta() {
   for (const u of fresh) print(`◆解放: ${unlockName(u)}(${u.cond})${u.kind === "relic" ? " 次の出撃から出るようになる" : " 次の出撃から選べる"}`, "sys");
 }
 function boot() {
-  print("VERSK QUARANTINE TERMINAL v1.9.3", "sys");
-  print("BOOT... OK  /  RAID LINK... OK", "dim");
-  print("封鎖都市ヴェルスク。3つの区画を抜けて脱出せよ。各区画の最後にボスがいる。");
-  print("操作は右下。ログをタップすると早送り。進行は自動で保存される。", "dim");
+  print("果てのない階段の先に、空の玉座があるという。");
+  print("四つの層を登る。各層の最後にボスがいる。");
+  print("ログをタップすると早送り。進行は自動で保存される。", "dim");
   title();
 }
 
@@ -399,7 +555,8 @@ function startRun() {
   try { localStorage.setItem("versk-term-party", JSON.stringify(party)); } catch (e) {}
   R = new Run((Math.random() * 1e9) | 0, party, { lockedRelics: lockedRelics(META), diff: diffSel });
   metaStart(META, R); saveMeta();
-  ageLog(); print(`── 出撃[${(DIFFS.find(d => d.id === diffSel) || DIFFS[0]).name}]: ${party.join(" / ")} ──`, "head");
+  ageLog(); print(`登攀・${(DIFFS.find(d => d.id === diffSel) || DIFFS[0]).name}`, "head");
+  print(R.members.map(u => u.name).join("・") + " が登り始めた。");
   print("各自スキル1つ。HPと物資は持ち越し。", "dim");
   route();
 }
@@ -411,7 +568,7 @@ function route() {
 }
 const statusOp = () => ({ label: "状態を見る", sub: "スキル・レリック", go: showStatus });
 function showStatus() {
-  print("── 状態 ──", "head");
+  print("状態", "head");
   for (const u of R.members) {
     print(`${u.name} HP${u.hp}/${u.max}${u.bleed ? " 出血" : ""}${u.fract ? " 骨折" : ""}`);
     if (u.trait) print(`  特性「${TRAITS[u.trait].name}」: ${TRAITS[u.trait].desc}`, "cy");
@@ -422,12 +579,12 @@ function showStatus() {
 function map() {
   ageLog();
   const boss = R.nodes[0].type === "boss";
-  print(boss ? `── ${MAPS[R.map].bossName}の縄張り ──` : `── ステージ${R.stage} ${MAPS[R.map].name} 地点 ${R.step + 1}/${R.steps} ──`, "head");
-  print(boss ? MAPS[R.map].intro : "次の行き先を選べ。");
-  menu("> 行き先", [
+  print(boss ? MAPS[R.map].bossName : `${LAYER[R.stage]} ${MAPS[R.map].name} ${R.step + 1}/${R.steps}`, "head");
+  print(boss ? MAPS[R.map].intro : "次の行き先を選ぶ。");
+  menu("行き先", [
     statusOp(),
     ...R.nodes.map((n, i) => {
-      const label = n.type === "boss" ? "ボス戦 ▶" : n.type === "trader" ? `トレーダー: ${n.who}` : NODE[n.type].name;
+      const label = n.type === "boss" ? "ボス戦" : n.type === "trader" ? `行商人・${TRADER_NAME[n.who]}` : NODE[n.type].name;
       const sub = n.type === "boss" ? MAPS[R.map].bossName : n.type === "trader" ? TRADERS[n.who] : n.type === "elite" ? "スキル3択+レリック" : NODE[n.type].note;
       return { label, sub, cls: n.type === "elite" || n.type === "boss" ? "warn" : "", go: () => { R.choose(i); print(`> ${label}`, "sys"); route(); } };
     }),
@@ -437,37 +594,37 @@ function map() {
 const relicLabel = r => `${RELICS[r].name}${RELICS[r].tier && RELICS[r].tier !== "c" ? `【${TIER_NAME[RELICS[r].tier]}】` : ""}`;
 function reward() {
   const rw = R.reward;
-  if (rw.stageClear) print(R.stage === LAST_STAGE ? "*** 通行証を手に、隠しステージ4 Exodus Portへ ***" : `*** ステージ${R.stage} 突破 *** 次はステージ${R.stage + 1}`, "sys");
-  print(`勝利。+${rw.rub}cr${rw.loot.length ? " / " + rw.loot.join("、") : ""}`, "sys");
-  if (rw.relic) print(`◇レリック「${relicLabel(rw.relic)}」: ${RELICS[rw.relic].desc}`, "heal");
+  if (rw.stageClear) print(`${LAYER[R.stage]}を越えた。次は${LAYER[R.stage + 1]}。`, "sys");
+  print(`勝った。銀片+${rw.rub}${rw.loot.length ? "。" + rw.loot.join("、") : ""}`, "sys");
+  if (rw.relic) print(`◇レリック「${relicLabel(rw.relic)}」。${RELICS[rw.relic].desc}`, "heal");
   if (R.relicOffer && R.relicOffer.length) relicPick(); else rewardSkill();
 }
 // ボス撃破の報酬: レリックを3つから1つ選ぶ(強い代わりに欠点があるものが多い)
 function relicPick() {
   print("ボス撃破の報酬。レリックを1つ選べ。");
-  menu("> レリックを選ぶ", [statusOp(), { label: "受け取らない", sub: "どれも取らずに進む", go: () => { R.chooseRelic(null); rewardSkill(); } },
-    ...R.relicOffer.map((r, i) => ({ label: `◇${relicLabel(r)}`, sub: RELICS[r].desc, go: () => { R.chooseRelic(i); print(`◇レリック「${relicLabel(r)}」を手に入れた: ${RELICS[r].desc}`, "heal"); persist(); hud(); rewardSkill(); } }))]);
+  menu("レリックを選ぶ", [statusOp(), { label: "受け取らない", sub: "どれも取らずに進む", go: () => { R.chooseRelic(null); rewardSkill(); } },
+    ...R.relicOffer.map((r, i) => ({ label: `◇${relicLabel(r)}`, sub: RELICS[r].desc, go: () => { R.chooseRelic(i); print(`◇レリック「${relicLabel(r)}」を手に入れた。${RELICS[r].desc}`, "heal"); persist(); hud(); rewardSkill(); } }))]);
 }
 // 報酬: 強敵・ステージ突破は「覚える(枠が埋まっていれば入れ替え)/好きなスキルを1段階強化/見送る」、通常戦闘は小さな成長の3択
 function rewardSkill() {
   if (R.small && R.small.length) return smallPick();
   if (R.offer && R.offer.length) {
     print("スキルを1つ覚えるか、スキルを1段階強化する。");
-    return menu("> スキル獲得", [statusOp(), { label: "見送る", sub: "+30cr", go: () => { R.takeSkill(null); route(); } },
+    return menu("スキル獲得", [statusOp(), { label: "見送る", sub: "銀片+30", go: () => { R.takeSkill(null); route(); } },
       ...(R.canUpgrade() ? [{ label: "スキルを強化", sub: "候補3つから1つ選んで1段階伸ばす", go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSkill("up", arg); route(); }, rewardSkill) }] : []),
       ...R.offer.map((o, i) => { const k = skillInfo(o.s); const full = o.u.skills.length >= SKILL_CAP;
         return { label: `${o.u.name}: ${k.name}${full ? "(入れ替え)" : ""}`, sub: `${k.cost}AP ${k.desc}`,
           go: () => full ? dropPick(o.u, k.name, drop => { print(`> ${o.u.name}: ${SKILLS[drop].name} を外して ${k.name} を習得`, "sys"); R.takeSkill(i, drop); route(); }, rewardSkill)
                          : (print(`> ${o.u.name} が ${k.name} を習得`, "sys"), R.takeSkill(i), route()) }; })]);
   }
-  menu("> 戦利品", [statusOp(), { label: "次へ ▶", cls: "main", go: () => { R.takeSkill(null); route(); } }]);
+  menu("戦利品", [statusOp(), { label: "次へ", cls: "main", go: () => { R.takeSkill(null); route(); } }]);
 }
 function smallPick() {
   print("戦いの中で少し成長した。1つ選ぶ。");
-  menu("> 成長", [statusOp(), ...R.small.map(o => o.k === "up" ? { label: "スキルを強化", sub: "候補3つから1つ選んで1段階伸ばす", dis: !R.canUpgrade(), go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSmall("up", arg); route(); }, smallPick) }
-    : o.k === "hp" ? { label: "鍛える(最大HP+10)", sub: "1人を選んで最大HPと現在HPを+10", go: () => menu("> 誰を鍛える?", [{ label: "戻る", go: smallPick }, ...R.members.map(u => ({ label: `${u.name}  ${u.hp}/${u.max}`, go: () => { print(`> ${u.name} の最大HP+10`, "sys"); R.takeSmall("hp", u); route(); } }))]) }
+  menu("成長", [statusOp(), ...R.small.map(o => o.k === "up" ? { label: "スキルを強化", sub: "候補3つから1つ選んで1段階伸ばす", dis: !R.canUpgrade(), go: () => upgradePick(arg => { print(`> ${arg.u.name} の ${skillInfo(arg.s, skLv(arg.u, arg.s) + 1).name} に強化`, "sys"); R.takeSmall("up", arg); route(); }, smallPick) }
+    : o.k === "hp" ? { label: "鍛える(最大HP+10)", sub: "1人を選んで最大HPと現在HPを+10", go: () => menu("誰を鍛える", [{ label: "戻る", go: smallPick }, ...R.members.map(u => ({ label: `${u.name}  ${u.hp}/${u.max}`, go: () => { print(`> ${u.name} の最大HP+10`, "sys"); R.takeSmall("hp", u); route(); } }))]) }
     : o.k === "item" ? { label: `${ITEMS[o.item].name}を拾う`, sub: R.items.length >= ITEM_MAX ? "所持品がいっぱい" : ITEMS[o.item].desc, dis: R.items.length >= ITEM_MAX, go: () => { print(`> ${ITEMS[o.item].name}を手に入れた`, "sys"); R.takeSmall("item"); route(); } }
-    : { label: `物資を漁る(+${o.v}cr)`, sub: "クレジットを得る", go: () => { print(`> +${o.v}cr`, "sys"); R.takeSmall("cr"); route(); } })]);
+    : { label: `物を漁る(銀片+${o.v})`, sub: "銀片を得る", go: () => { print(`> 銀片+${o.v}`, "sys"); R.takeSmall("cr"); route(); } })]);
 }
 // 強化先を選ぶ: 強化できるスキル(強化済みも含む)からランダムに出た3つの候補から1つ
 function upgradeOps(done) {
@@ -478,20 +635,20 @@ function upgradeOps(done) {
   }
   return list;
 }
-function upgradePick(done, back) { menu("> 強化するスキル(候補3つ)", [{ label: "戻る", go: back }, ...upgradeOps(done)]); }
+function upgradePick(done, back) { menu("強化するスキル(候補3つ)", [{ label: "戻る", go: back }, ...upgradeOps(done)]); }
 // 入れ替えで外すスキルを選ぶ(外したスキルの強化は失われる)
 function dropPick(u, newName, done, back) {
-  menu(`> ${u.name}: ${newName} と入れ替えるスキル`, [{ label: "戻る", go: back },
+  menu(`${u.name}: ${newName} と入れ替えるスキル`, [{ label: "戻る", go: back },
     ...u.skills.map(s => { const k = skOf(u, s); return { label: `${k.name} を外す`, sub: `${k.cost}AP ${k.desc}${skLv(u, s) ? "(強化は失われる)" : ""}`, cls: "warn", go: () => done(s) }; })]);
 }
 function trader(keep) {
-  if (!R.shop.shown) { R.shop.shown = true; print(`── トレーダー: ${R.shop.who} ──`, "head"); print(TRADERS[R.shop.who] + "。", "dim"); }
+  if (!R.shop.shown) { R.shop.shown = true; print(`行商人・${TRADER_NAME[R.shop.who]}`, "head"); print(TRADERS[R.shop.who] + "。", "dim"); }
   if (upMode === "trader") {
     const gi = R.shop.goods.findIndex(x => x.kind === "upgrade");
-    return menu("> 強化するスキル", [{ label: "やめる", go: () => { upMode = null; trader(); } },
+    return menu("強化するスキル", [{ label: "やめる", go: () => { upMode = null; trader(); } },
       ...upgradeOps(arg => { R.buy(gi, arg); print(`> ${arg.u.name} の ${skOf(arg.u, arg.s).name} に強化`, "sys"); upMode = null; hud(); trader(); })]);
   }
-  menu(`> 所持 ${R.rub}cr`, [statusOp(), ...R.shop.goods.map((x, i) => {
+  menu(`銀片 ${R.rub}`, [statusOp(), ...R.shop.goods.map((x, i) => {
     let t, d;
     if (x.kind === "item") { t = ITEMS[x.item].name; d = ITEMS[x.item].desc; }
     if (x.kind === "skill") { const k = skillInfo(x.s); t = `${x.u.name}: ${k.name}${x.u.skills.length >= SKILL_CAP ? "(入れ替え)" : ""}`; d = `習得 ${k.cost}AP ${k.desc}`; }
@@ -500,19 +657,19 @@ function trader(keep) {
     if (x.kind === "med") { t = "医療物資"; d = "+100"; }
     if (x.kind === "relic") { t = "◇" + relicLabel(x.relic); d = RELICS[x.relic].desc; }
     const full = x.kind === "item" && R.items.length >= 5;
-    return { label: `${t}  ${x.sold ? "済" : x.price + "cr"}`, sub: d + (full ? "(物資がいっぱい)" : ""),
+    return { label: `${t}  ${x.sold ? "済" : x.price + "銀片"}`, sub: d + (full ? "(物資がいっぱい)" : ""),
       dis: x.sold || R.rub < x.price || full || (x.kind === "upgrade" && !R.canUpgrade()),
       go: () => { if (x.kind === "upgrade") { upMode = "trader"; return trader(); }
-        if (x.kind === "skill" && x.u.skills.length >= SKILL_CAP) return dropPick(x.u, skillInfo(x.s).name, drop => { if (R.buy(i, drop)) print(`> ${t}: ${SKILLS[drop].name} を外して習得(-${x.price}cr)`, "sys"); hud(); trader(true); }, () => trader(true));
-        if (R.buy(i)) print(`> ${t} を購入(-${x.price}cr)`, "sys"); hud(); trader(true); } };
-  }), { label: "店を出る ▶", cls: "main", go: () => { R.next(); route(); } }], keep);
+        if (x.kind === "skill" && x.u.skills.length >= SKILL_CAP) return dropPick(x.u, skillInfo(x.s).name, drop => { if (R.buy(i, drop)) print(`> ${t}: ${SKILLS[drop].name} を外して習得(-${x.price}銀片)`, "sys"); hud(); trader(true); }, () => trader(true));
+        if (R.buy(i)) print(`> ${t} を買った(-${x.price}銀片)`, "sys"); hud(); trader(true); } };
+  }), { label: "立ち去る", cls: "main", go: () => { R.next(); route(); } }], keep);
 }
 function event() {
   const ev = R.eventView();
-  if (R.event.done != null) { print(R.event.done, "sys"); return menu("> ", [statusOp(), { label: "次へ ▶", cls: "main", go: () => { R.next(); route(); } }]); }
-  if (upMode === "event") return menu("> 整備するスキル", [{ label: "やめる", go: () => { upMode = null; event(); } }, ...upgradeOps(arg => { R.eventChoose(1, arg); upMode = null; hud(); event(); })]);
+  if (R.event.done != null) { print(R.event.done, "sys"); return menu("", [statusOp(), { label: "次へ", cls: "main", go: () => { R.next(); route(); } }]); }
+  if (upMode === "event") return menu("研ぐスキル", [{ label: "やめる", go: () => { upMode = null; event(); } }, ...upgradeOps(arg => { R.eventChoose(1, arg); upMode = null; hud(); event(); })]);
   if (!R.event.shown) { R.event.shown = true; print(`── ${ev.title} ──`, "head"); print(ev.text); }
-  menu("> どうする", [statusOp(), ...ev.opts.map((o, i) => {
+  menu("どうする", [statusOp(), ...ev.opts.map((o, i) => {
     const [l, sub] = [o.split("(")[0], (o.match(/\((.*)\)/) || [, ""])[1]];
     const dis = (R.event.id === "wounded" && i === 0 && !R.items.length) || (R.event.id === "cabin" && i === 1 && !R.canUpgrade()) || (R.event.id === "mayCall" && i === 0 && R.rub < 80) || (R.event.id === "checkpoint" && i === 1 && R.rub < BRIBE);
     return { label: l, sub, dis, go: () => {
@@ -521,27 +678,21 @@ function event() {
     } };
   })]);
 }
-function gate() {
-  print("── 脱出地点 ──", "head");
-  print(`通行証の断片が${FRAG_NEED}つ揃った。組み立てれば、封鎖部隊OBSIDIANが守るExodus Portに入れる。ここで脱出すれば通常クリア。`);
-  menu("> どうする", [statusOp(),
-    { label: "ここで脱出する", sub: "通常クリアで終了", go: () => { print("> ここで脱出する", "sys"); R.gateChoose(false); route(); } },
-    { label: "Exodus Portへ進む ▶", sub: "隠しステージ4(4地点+ボス)。勝てば真のクリア", cls: "warn", go: () => { print("> Exodus Portへ進む", "sys"); R.gateChoose(true); route(); } }]);
-}
-function rest() { print("物陰で手当てをした。全員HP+50%、骨折が治った。", "heal"); menu("> 安全地帯", [statusOp(), { label: "次へ ▶", cls: "main", go: () => { R.next(); route(); } }]); }
+function gate() { R.gateChoose(true); route(); } // 古い保存の互換用
+function rest() { print("火を熾し、傷を手当てした。全員HP+50%、骨折が治った。", "heal"); menu("安息地", [statusOp(), { label: "次へ", cls: "main", go: () => { R.next(); route(); } }]); }
 function end() {
   persist();
   const win = R.phase === "clear";
-  print(!win ? `*** 全滅(ステージ${R.stage}) ***` : R.clearType === "true" ? "*** 真のクリア:Exodus Portから脱出した ***" : `*** 脱出成功(通常クリア)***${(R.frags || 0) < FRAG_NEED ? ` 断片${R.frags || 0}/${FRAG_NEED}:3つ揃えると隠しステージへ` : ""}`, win ? "sys" : "warn");
-  print(`難易度 ${(DIFFS.find(d => d.id === R.diff) || DIFFS[0]).name} / ボス${R.stats.bosses || 0}体 / 戦闘${R.stats.battles}(強敵${R.stats.elites}) / 習得${R.stats.skillsGot} / 強化${R.stats.upgrades} / レリック${R.relics.length} / ${R.rub}cr`, "dim");
-  menu("> 終了", [{ label: "新しい連戦 ▶", cls: "main", go: () => { ageLog(); title(); } }]);
+  print(!win ? `${LAYER[R.stage]}で全滅した。` : "頂にたどり着いた。", win ? "sys" : "warn");
+  print(`${(DIFFS.find(d => d.id === R.diff) || DIFFS[0]).name}・ボス${R.stats.bosses || 0}・戦闘${R.stats.battles}(強敵${R.stats.elites})・習得${R.stats.skillsGot}・強化${R.stats.upgrades}・レリック${R.relics.length}・銀片${R.rub}`, "dim");
+  menu("終わり", [{ label: "もう一度登る", cls: "main", go: () => { ageLog(); title(); } }]);
 }
 
 // ---------- 戦闘 ----------
 function beginBattle() {
   B = R.battle; screen = "battle"; logIdx = 0; ageLog(); disp.clear(); hudS.top();
   const kind = { battle: "戦闘", elite: "強敵", boss: "ボス戦" }[R.battleKind];
-  print(`── ${kind}: ${B.enemies.map(e => e.name).join("・")} ──`, "head");
+  print(kind, "head");
   newTurn();
 }
 const TEMPO_MS = { 0: { line: 110, fx: 330, gap: 160 }, 1: { line: 230, fx: 620, gap: 380 }, 2: { line: 380, fx: 950, gap: 560 } };
@@ -570,15 +721,15 @@ function playLine(l, aoe) {
 }
 function newTurn() {
   B.startTurn();
-  for (const e of B.bossWarning()) B.say(`[予兆] ${e.name} の手元で何かが動いた。2ターン後に大技。`, "warn");
+  for (const e of B.bossWarning()) B.say(`予兆: ${e.name} が何かを溜めている。2ターン後に大技。`, "warn");
   drainBattleLog();
-  for (const a of B.intents) { const s = B.intentShort(a); if (s.warn === 2) print(`!! ${a.actor.name}: ${s.l || s.t} !!`, "warn"); else if (s.l) print(`${a.actor.name}: ${s.l}`, s.warn ? "warn" : "dim"); }
+  for (const a of B.intents) { const s = B.intentShort(a); if (s.warn === 2) print(`${a.actor.name}: ${s.l || s.t}`, "warn"); else if (s.l) print(`${a.actor.name}: ${s.l}`, s.warn ? "warn" : "dim"); }
   sel = B.party.map(u => u.hp > 0 && u.stunNow ? { actor: u, kind: "wait" } : null); pending = null;
   for (const u of B.party) if (u.hp > 0 && u.stunNow) print(`${u.name} は気絶していて、このターンは動けない`, "warn");
-  for (const u of B.party) if (u.hp > 0 && u.suppressed) print(`${u.name} は制圧されている(行動が最後に回る)`, "warn");
-  if (B.etrap) print(`足元に敵の罠がある(${B.etrap}ダメージ)。ガード以外で最初に動いた味方が踏む`, "warn");
-  for (const u of B.party) if (u.hp > 0 && u.noGuard) print(`${u.name} は閃光の影響でこのターンはガードできない`, "warn");
-  for (const u of B.party) if (u.hp > 0 && u.locked) print(`${u.name} は通信妨害でこのターンはスキルが使えない`, "warn");
+  for (const u of B.party) if (u.hp > 0 && u.suppressed) print(`${u.name} は足止めされている(行動が最後)`, "warn");
+  if (B.etrap) print(`足元に罠がある(${B.etrap}ダメージ)。ガード以外で最初に動いた味方が踏む`, "warn");
+  for (const u of B.party) if (u.hp > 0 && u.noGuard) print(`${u.name} は目が眩み、このターンはガードできない`, "warn");
+  for (const u of B.party) if (u.hp > 0 && u.locked) print(`${u.name} は封じられ、このターンはスキルが使えない`, "warn");
   ci = nextIdx(-1);
   choose();
 }
@@ -593,7 +744,7 @@ function choose() {
   if (pending) {
     const p = pending;
     const pool = p.need === "enemy" ? B.alive(B.enemies) : p.need === "ally" ? B.alive(B.party) : p.need === "down" ? B.party.filter(x => x.hp <= 0) : B.alive(B.party).filter(x => x !== u);
-    return menu(`> ${u.name}: ${p.label} の対象`, [{ label: "戻る", go: () => { pending = null; choose(); } },
+    return menu(`${u.name}: ${p.label} の対象`, [{ label: "戻る", go: () => { pending = null; choose(); } },
       ...pool.map(t => ({ label: `${t.name}  ${t.hp}/${t.max}`, cls: t.side === "enemy" ? "warn" : "", go: () => setAct({ ...p.base, target: t }) }))]);
   }
   const free = freeAp(), left = [...new Set(itemsLeft())];
@@ -604,24 +755,26 @@ function choose() {
     pending = { base, need, label }; choose();
   };
   const list = [
-    ...(prevIdx(ci) >= 0 ? [{ label: "◀ 前のキャラに戻る", go: () => { ci = prevIdx(ci); sel[ci] = null; choose(); } }] : []),
+    ...(prevIdx(ci) >= 0 ? [{ label: "前のキャラに戻る", go: () => { ci = prevIdx(ci); sel[ci] = null; choose(); } }] : []),
     ...(B.items.length ? [{ label: `消耗品を使う(${B.items.length})`, sub: B.canUseItem() ? "行動を使わずにその場で使う。1ターンに1個まで" : "このターンはもう使った", dis: !B.canUseItem(), go: itemMenu }] : []),
-    ...u.skills.map(s => { const k = skOf(u, s); return { label: `${k.name} [${k.cost}AP]`, sub: u.locked ? "通信妨害で使えない" : SKILLS[s].tgt === "down" && !B.party.some(x => x.hp <= 0) ? "倒れた味方がいない" : k.desc + (k.pri ? "(先に動く)" : ""), dis: k.cost > free || !!u.locked || (SKILLS[s].tgt === "down" && !B.party.some(x => x.hp <= 0)),
+    ...u.skills.filter(s => SKILLS[s].free).map(s => { const k = skOf(u, s); return { label: `${k.name} [${k.cost}AP]`, sub: u.locked ? "封じられていて使えない" : u.freeT === B.turn ? "このターンはもう使った" : k.desc, dis: !B.canFree(u, s) || k.cost > free,
+      go: () => { if (B.useFree(u, s)) { drainBattleLog(); hud(); persist(); choose(); } } }; }),
+    ...u.skills.filter(s => !SKILLS[s].free).map(s => { const k = skOf(u, s); return { label: `${k.name} [${k.cost}AP]`, sub: u.locked ? "封じられていて使えない" : SKILLS[s].tgt === "down" && !B.party.some(x => x.hp <= 0) ? "倒れた味方がいない" : k.desc + (k.pri ? "(先に動く)" : ""), dis: k.cost > free || !!u.locked || (SKILLS[s].tgt === "down" && !B.party.some(x => x.hp <= 0)),
       go: () => pick({ actor: u, kind: "skill", skill: s }, SKILLS[s].tgt, k.name) }; }),
-    { label: "ガード", sub: u.noGuard ? "閃光で目がくらんでガードできない" : `被ダメ半減・状態異常を防ぐ${CFG.guardAp ? "・狙われていればAP+" + (B.has("mag") ? 2 : 1) : ""}`, dis: !!u.noGuard, go: () => pick({ actor: u, kind: "guard" }, "none") },
-    { label: "射撃", sub: "通常攻撃", cls: "main", go: () => pick({ actor: u, kind: "attack" }, "enemy", "射撃") },
+    { label: "ガード", sub: u.noGuard ? "目が眩んでガードできない" : `被ダメ半減・状態異常を防ぐ${CFG.guardAp ? "・狙われていればAP+" + (B.has("mag") ? 2 : 1) : ""}`, dis: !!u.noGuard, go: () => pick({ actor: u, kind: "guard" }, "none") },
+    { label: "攻撃", sub: "通常攻撃", cls: "main", go: () => pick({ actor: u, kind: "attack" }, "enemy", "攻撃") },
   ];
-  menu(`> ${u.name} の行動  AP ${free}`, list);
+  menu({ html: `${esc(u.name)} の行動　AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=o></s>".repeat(Math.max(0, B.apMax() - free))}</span>` }, list);
 }
 // 消耗品: 行動とは別枠でその場で使う(1ターンに1個)。使ったら同じキャラの行動選択に戻る
 function itemMenu() {
   const done = () => { drainBattleLog(); hud(); persist(); if (B.result) return execute(); choose(); };
   const target = (k) => {
     const it = ITEMS[k], pool = it.tgt === "enemy" ? B.alive(B.enemies) : B.alive(B.party);
-    menu(`> ${it.name} の対象`, [{ label: "戻る", go: itemMenu }, ...pool.map(t => ({ label: `${t.name}  ${t.hp}/${t.max}`, cls: t.side === "enemy" ? "warn" : "",
+    menu(`${it.name} の対象`, [{ label: "戻る", go: itemMenu }, ...pool.map(t => ({ label: `${t.name}  ${t.hp}/${t.max}`, cls: t.side === "enemy" ? "warn" : "",
       go: () => { if (B.useItemNow(k, t)) done(); } }))]);
   };
-  menu("> 消耗品(1ターンに1個・行動は使わない)", [{ label: "戻る", go: choose },
+  menu("消耗品(1ターンに1個・行動は使わない)", [{ label: "戻る", go: choose },
     ...[...new Set(B.items)].map(k => ({ label: `${ITEMS[k].name}${B.items.filter(x => x === k).length > 1 ? ` ×${B.items.filter(x => x === k).length}` : ""}`, sub: ITEMS[k].desc,
       go: () => ITEMS[k].tgt === "none" ? (B.useItemNow(k) && done()) : target(k) }))]);
 }
@@ -631,15 +784,15 @@ function execute() {
   for (const u of [...B.party, ...B.enemies]) disp.set(u.id, u.hp); // 解決前のHPから1行ずつ反映
   B.resolve(sel.filter(Boolean));
   playing = true; hud();
-  menu("> 交戦中…", [{ label: "早送り ▶▶", keep: true, go: flush }]);
-  print(`── ターン${B.turn} ──`, "head");
+  menu("交戦中", [{ label: "早送り", keep: true, go: flush }]);
+  print(`${B.turn}巡目`, "head");
   drainBattleLog();
   whenIdle(() => {
     playing = false; disp.clear(); actingId = null; actingAoe = false;
     if (B.result) {
       hud();
-      print(B.result === "win" ? `勝利 (${B.turn}ターン)` : "全滅……", B.result === "win" ? "sys" : "warn");
-      menu("> 戦闘終了", [{ label: B.result === "win" ? "戦利品へ ▶" : "結果 ▶", cls: "main", go: () => { R.endBattle(); B = null; route(); } }]);
+      print(B.result === "win" ? `勝った(${B.turn}巡)` : "全滅した。", B.result === "win" ? "sys" : "warn");
+      menu("戦闘終了", [{ label: B.result === "win" ? "戦利品へ" : "結果へ", cls: "main", go: () => { R.endBattle(); B = null; route(); } }]);
     } else newTurn();
   });
 }

@@ -60,6 +60,9 @@ const skOf = (u, id) => skillInfo(id, skLv(u, id));
 const traitOf = u => u && u.trait && typeof TRAITS !== "undefined" ? TRAITS[u.trait] : null;
 
 // 速度: 基本値 + 状態異常の補正(STATUSES[k].spd)
+// ログ1行の幅(全角=1、半角=0.5)。スマホ縦持ちで折り返さない上限
+const LOG_W = 21;
+const textW = s => { let w = 0; for (const c of s) w += c.charCodeAt(0) < 0x2000 || (c >= "\uff61" && c <= "\uff9f") ? 0.5 : 1; return w; };
 const spdOf = u => { let s = u.spd; for (const k in STATUSES) if (u[k] && STATUSES[k].spd) s += STATUSES[k].spd; return s; };
 
 // 味方ユニットを作る。skills の先頭が初期スキル、pool は覚えられる候補
@@ -82,7 +85,7 @@ class Battle {
   // opts.relics: レリックID配列 / opts.startAp: 開始AP / opts.scale: {hp, atk} 雑魚の強さ補正
   constructor(enc, seed = Date.now(), opts = {}) {
     this.rs = seed >>> 0;
-    this.party = opts.members || PARTY_ALL.filter(p => CFG.party.includes(p.name)).map((p, i) => makeMember(p, CFG.allSkills, i));
+    this.party = opts.members || PARTY_ALL.filter(p => CFG.party.includes(p.key || p.name)).map((p, i) => makeMember(p, CFG.allSkills, i));
     this.items = opts.items || [];
     this.med = opts.med || { left: CFG.medStart };
     this.startHp = new Map(this.party.map(u => [u, u.hp]));
@@ -97,10 +100,15 @@ class Battle {
       if (df) d = scaleEnemy(d, d0.boss ? { hp: df.bossHp || 1, atk: df.bossAtk || 1 } : { hp: df.hp || 1, atk: df.atk || 1 });
       const dup = names.filter(n => n === d.name).length > 1;
       return { ...d, id: "e" + i, side: "enemy", max: d.hp, bonus: 0, cycle: 0, mark: 0, markV: 0, armorMax: d.armor || 0,
-        name: dup ? d.name + " " + "ABCD"[lab++] : d.name };
+        name: dup ? d.name + "ABCD"[lab++] : d.name };
     });
     for (const u of this.party) if (u.lsUsed) u.lsUsed = false; // 1戦闘に1回の効果を戻す
     this.ap = this.ap || 0; this.turn = 0; this.intents = []; this.log = [];
+    { // 登場: 種類ごとに名前と、見たものを一行
+      const g = new Map();
+      for (const id of enc.ids) { const d = ENEMIES[id], k = d.title || d.name; if (!g.has(k)) g.set(k, { d, n: 0, titled: !!d.title }); g.get(k).n++; }
+      for (const [k, x] of g) { this.say(x.n > 1 && !x.titled ? `${k} が${x.n}体現れた。` : `${k} が現れた。`, "appear"); if (x.d.look) this.say("　" + x.d.look, "look"); }
+    }
     this.scoutLeft = 0; this.reveal = false; this.smoke = false;
     this.stats = { wasted: 0, fizzles: 0, guards: 0, guardAp: 0, skills: 0, heavy: 0, bleedDmg: 0, misses: 0, items: 0 };
   }
@@ -225,7 +233,7 @@ class Battle {
       .map(x => x.a);
   }
   resolve(actions) {
-    this.say(`— ターン${this.turn} 行動解決 —`, "head");
+    this.say(`${this.turn}巡目`, "head");
     const q = this.order(actions);
     for (let i = 0; i < q.length; i++) {
       const a = q[i];
@@ -233,12 +241,12 @@ class Battle {
       if (a.actor.side === "ally" && a.actor.stunNow) { this.say(`${a.actor.name} は気絶していて動けない`, "miss"); continue; }
       if (a.actor.suppressed && !a.deferred) {  // 制圧: 行動を列の最後に回す
         a.deferred = true; q.push(a);
-        this.say(`${a.actor.name} は制圧されて動けない(行動が最後に回る)`, "miss");
+        this.say(`${a.actor.name} は足止めされ、出遅れた`, "miss");
         continue;
       }
       if (a.actor.side === "enemy" && this.trap) {  // 罠: 次に動いた敵に発動
         const v = this.trap; this.trap = 0;
-        this.say(`仕掛け爆弾が ${a.actor.name} の足元で炸裂!`, "skill");
+        this.say(`虎挟みが ${a.actor.name} に食い込んだ!`, "skill");
         this.hit({ name: "仕掛け爆弾", side: "ally" }, a.actor, v, false);
         if (a.actor.hp <= 0 || this.result) continue;
       }
@@ -246,7 +254,7 @@ class Battle {
         if (a.kind === "guard") { /* 身構えていれば踏まない */ }
         else {
           const v = this.etrap; this.etrap = 0;
-          this.say(`敵の罠が ${a.actor.name} の足元で炸裂!`, "warn"); this.fx({ k: "shake" });
+          this.say(`罠が ${a.actor.name} の足に食い込んだ!`, "warn"); this.fx({ k: "shake" });
           this.hit({ name: "敵の罠", side: "enemy", id: "etrap", atk: 0, bonus: 0 }, a.actor, v, false);
           if (a.actor.hp <= 0 || this.result) continue;
         }
@@ -286,7 +294,7 @@ class Battle {
   //   反撃の構え / 盾・援護防御 / マーク / 遮蔽 / 逃げ腰 / 遠距離(通常攻撃半減) / 隙 / ガード(+AP) / 装甲 / 照準崩し / 反撃
   hit(src, target, base, single, basic, pierce, o) {
     if (src.side === "enemy" && this.smoke && this.rand() < (this.smokeP || 0.5)) {
-      this.stats.misses++; this.say(`${src.name} の射撃は ${target.name} に外れた(煙幕)`, "miss"); this.fx({ k: "miss", id: target.id }); return null;
+      this.stats.misses++; this.say(`${src.name} の攻撃は外れた(灰)`, "miss"); this.fx({ k: "miss", id: target.id }); return null;
     }
     let victim = target, rate = 1, note = "";
     if (target.side === "enemy" && single) {
@@ -296,13 +304,13 @@ class Battle {
     if (pierce) note = "(貫通)";
     else if (target.side === "ally" && single && this.taunt && this.taunt.hp > 0 && this.taunt !== target) {
       victim = this.taunt; rate *= 0.65; note = `(${victim.name}が引きつけた)`;
-    } else if (target.side === "ally" && single && this.taunt === target) { rate *= 0.65; note = "(挑発)"; }
-    if (src.dazed) { rate *= 0.7; note += "(閃光)"; }
+    } else if (target.side === "ally" && single && this.taunt === target) { rate *= 0.65; note = "(名乗り)"; }
+    if (src.dazed) { rate *= 0.7; note += "(目眩み)"; }
     if (src.buff) { rate *= src.buff; note += `(強化×${+src.buff.toFixed(2)})`; }
     if (src.staggered) { rate *= 0.5; note += "(よろめき)"; }
     if (victim.counter) { rate *= 0.75; note += "(構え)"; }
     if (victim.cut > 0) { rate *= 1 - victim.cut; note += "(防護)"; }
-    if (victim.side === "ally" && src.side === "enemy" && victim.spotted > 0) { rate *= 1.3; note += "(捕捉)"; }
+    if (victim.side === "ally" && src.side === "enemy" && victim.spotted > 0) { rate *= 1.3; note += "(嗅ぎ付け)"; }
     { // レリック: 効いたものは名前をログに出す(数字がスキルの表示と違う理由が分かるように)
       const nm = src.side === "ally" ? "dmgOut" : "dmgIn", ctx = { src, victim, basic, single };
       for (const r of this.relics) { const f = RELICS[r] && RELICS[r].mod && RELICS[r].mod[nm]; if (!f) continue; const r0 = rate; rate = f(rate, this, ctx); if (rate !== r0) note += `(${RELICS[r].name})`; }
@@ -314,7 +322,7 @@ class Battle {
     } else if (target.side === "ally" && shieldTank === target) {
       rate *= CFG.coverRate; note = "(盾)";
     } else if (single && target.coverBy && target.coverBy.hp > 0) {
-      victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が援護!)`;
+      victim = target.coverBy; rate *= CFG.coverRate; note = `(${victim.name}が庇った)`;
     }
     { const mc = src.side === "enemy" ? this.mod("enemyMiss", 0) : 0; if (mc > 0 && this.rand() < mc) { this.stats.misses++; this.say(`${src.name} の攻撃は外れた`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; } }
     if (victim.parry && single && src.side === "enemy") { victim.parry = victim.parry > 1 ? victim.parry - 1 : 0; this.say(`${victim.name} は ${src.name} の攻撃を受け流した`, "miss"); this.fx({ k: "miss", id: victim.id }); return null; }
@@ -323,8 +331,8 @@ class Battle {
     }
     { const r0 = rate; rate = this.tmod(src, "dmgOut", rate, { target: victim, basic, single }); if (rate !== r0) note += `(${traitOf(src).name})`;
       const r1 = rate; rate = this.tmod(victim, "dmgIn", rate, { src, basic, single }); if (rate !== r1) note += `(${traitOf(victim).name})`; }
-    if (victim.side === "enemy" && victim.mark > 0) { rate *= 1 + victim.markV / 100; note += `(マーク+${victim.markV}%)`; }
-    if (victim.inCover) { rate *= 0.5; note += "(遮蔽)"; }
+    if (victim.side === "enemy" && victim.mark > 0) { rate *= 1 + victim.markV / 100; note += `(印+${victim.markV}%)`; }
+    if (victim.inCover) { rate *= 0.5; note += "(物陰)"; }
     if (victim.fleeing) { rate *= 0.5; note += "(逃げ腰)"; }
     if (victim.far && basic) { rate *= 0.5; note += "(遠距離)"; }
     if (victim.exposed) { rate *= 1.25; note += "(隙)"; }
@@ -348,8 +356,9 @@ class Battle {
       victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); this.fx({ k: "heal", id: victim.id, hp: 1 }); // 1戦闘に1回
     }
     // 照準(aimT)を構えているユニットは、breakAt 以上のダメージで照準が外れる
-    if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= this.mod("breakAt", victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(照準が外れた)"; } }
-    this.say(`${src.name} → ${victim.name} に ${d} ダメージ ${note}`, victim.side === "ally" ? "hurt" : "deal");
+    if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= this.mod("breakAt", victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(狙いが外れた)"; } }
+    { const main = `${src.name} → ${victim.name} ${d}`, cls = victim.side === "ally" ? "hurt" : "deal"; // 1行は全角21文字まで。収まらない注記は次の行へ
+      if (!note || textW(main + note) <= LOG_W) this.say(main + note, cls); else { this.say(main, cls); let ln = "　"; for (const p of note.match(/\([^)]*\)|[^(]+/g)) { if (textW(ln + p) > LOG_W && ln.trim()) { this.say(ln, "note"); ln = "　"; } ln += p; } if (ln.trim()) this.say(ln, "note"); } }
     this.fx({ k: "hit", id: victim.id, d, hp: victim.hp, guard: !!victim.guard });
     if (traitOf(src) && traitOf(src).self && traitOf(src).self.afterHit && src.hp > 0) traitOf(src).self.afterHit(this, src, victim, d);
     if (victim.guard && single && victim.side === "ally" && src.side === "enemy" && src.hp > 0) this.on("guardedHit", { victim, src, d });
@@ -368,6 +377,14 @@ class Battle {
   }
   // 消耗品: 行動とは別枠で、作戦を立てている間にその場で使う(1ターンに1個まで)
   canUseItem() { return this.itemT !== this.turn && !this.result; }
+  // 行動を使わないスキル(SKILLS[id].free): 作戦を立てている間にその場で使う。1人1ターンに1回
+  canFree(u, id) { const s = SKILLS[id]; return !!(s && s.free && u.hp > 0 && !u.locked && !u.stunNow && u.skills.includes(id) && u.freeT !== this.turn && !this.result && skOf(u, id).cost <= this.ap); }
+  useFree(u, id) {
+    if (!this.canFree(u, id)) return false;
+    const sk = skOf(u, id); this.ap -= sk.cost; u.freeT = this.turn; this.stats.skills++;
+    SKILLS[id].use(this, u, null, sk.val);
+    return true;
+  }
   useItemNow(k, target) {
     const it = ITEMS[k], idx = this.items.indexOf(k);
     if (!it || idx < 0 || !this.canUseItem()) return false;
@@ -383,10 +400,10 @@ class Battle {
     const u = a.actor;
     switch (a.kind) {
       case "guard":
-        if (u.noGuard) { this.say(`${u.name} は閃光で目がくらみ、ガードできない`, "miss"); return; }
+        if (u.noGuard) { this.say(`${u.name} は目が眩み、ガードできない`, "miss"); return; }
         u.guard = true; this.stats.guards++; this.say(`${u.name} はガードを固めた`); this.fx({ k: "guard", id: u.id }); this.on("afterGuard", u); return;
       case "attack":
-        if (a.target.hp <= 0) { this.stats.fizzles++; this.say(`${u.name} の射撃は空振り(${a.target.name}はもういない)`, "miss"); return; }
+        if (a.target.hp <= 0) { this.stats.fizzles++; this.say(`${u.name} の攻撃は空振り`, "miss"); return; }
         this.hit(u, a.target, this.mod("basicAtk", u.atk), true, true); return;
       case "item": {
         const it = ITEMS[a.item], idx = this.items.indexOf(a.item);
@@ -399,7 +416,7 @@ class Battle {
       }
       case "skill": {
         const s = skOf(u, a.skill);
-        if (u.locked) { this.say(`${u.name} は通信妨害でスキルが使えない`, "miss"); return; }
+        if (u.locked) { this.say(`${u.name} は封じられ、スキルが使えない`, "miss"); return; }
         const downT = SKILLS[a.skill].tgt === "down";
         if (downT && a.target && a.target.hp > 0) { this.stats.fizzles++; this.say(`${u.name} の${s.name}は不要になった。APは戻る`, "miss"); return; }
         if (!downT && a.target && a.target.hp <= 0) { this.stats.fizzles++; this.say(`${u.name} の${s.name}は不発(対象不在)。APは戻る`, "miss"); return; }
@@ -429,6 +446,7 @@ const Smart = (() => {
     if (!u.noGuard) out.push({ kind: "guard" });
     for (const id of (u.locked ? [] : u.skills)) {
       const sk = skOf(u, id), def = SKILLS[id];
+      if (def.free) continue; // 行動を使わないスキルは行動の候補に入れない
       if (sk.cost > b.ap) continue;
       const ok = t => !def.useful || def.useful(b, u, t);
       if (sk.tgt === "enemy") for (const e of en) out.push({ kind: "skill", skill: id, t: e, cost: sk.cost });

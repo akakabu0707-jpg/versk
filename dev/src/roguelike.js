@@ -4,29 +4,30 @@
 // HP・状態異常・所持品は戦闘をまたいで持ち越す。途中保存(saveRun/loadRun)つき
 // =====================================================================
 const NODE = {
-  battle: { name: "戦闘", note: "クレジットと物資" },
+  battle: { name: "戦闘", note: "銀片と物資" },
   elite: { name: "強敵", note: "スキル獲得(3択)" },
   event: { name: "イベント", note: "何が起きるかは分からない" },
-  trader: { name: "トレーダー", note: "売買・治療・強化" },
-  rest: { name: "安全地帯", note: "全員HP+35%、骨折が治る" },
+  trader: { name: "行商人", note: "売買・治療・強化" },
+  rest: { name: "安息地", note: "全員HP+50%、骨折が治る" },
 };
 const RUN_STEPS = 8; // ステージ1〜3の地点数(この後にボス)。ステージごとの値は STAGES[i].steps
-const FRAG_NEED = 3; // Exodus Portへの通行証の断片(各ステージ1つまで)
+const FRAG_NEED = 3; // (廃止)旧: 第四層への欠片。保存データの互換のためだけに残す
+const LAYER = ["", "第一層", "第二層", "第三層", "第四層"]; // 層の呼び名
 const BRIBE = 120;
 const SMALL_UP_P = 0.3; // 通常戦闘の成長3択に「強化」が出る確率
 const CHECKPOINT = [["argus"], ["garrison"], ["garrison", "garrison"]]; // 検問所の見張り(ステージ1〜3)
 // ステージ構成(仮)。各ステージでマップを1つ抽選し、そのマップのボスが最後に出る
 const MAPS = {
-  harbor:     { name: "Harbor Yard", boss: ["zarev", "escort", "escort"], bossName: "Zarev", intro: "工場地帯の寮に、Zarevと護衛が陣取っている。" },
-  mainst:     { name: "Main Street", boss: ["borov", "escort", "sniper"], bossName: "Borov", intro: "自動車販売店に、機銃を据えたBorovが籠もっている。" },
-  oldtown:  { name: "Old Town", boss: ["strak", "escort", "escort"], bossName: "Warden Strak", intro: "警棒を提げた元警官、Warden Strakが部下を連れて歩いている。" },
-  northwoods:       { name: "North Woods", boss: ["mirash", "escort", "escort"], bossName: "Mirash", intro: "製材所の奥から、Mirashのスコープが光った。" },
-  plant7:     { name: "Plant No.7", boss: ["hammerhead"], bossName: "Hammerhead", intro: "工場の暗がりに、ハンマーを引きずる音が響く。Hammerheadだ。" },
-  ringmall: { name: "Ring Mall", boss: ["rex"], bossName: "Rex", intro: "モールの通路を、重装備のRexが機関銃を構えて歩いてくる。" },
-  northcape:   { name: "North Cape", boss: ["rook", "mortar", "kestrel"], bossName: "The Hounds", intro: "岬の灯台に、3人組の傭兵部隊The Houndsが陣取っている。1人倒すと、残りが激昂する。" },
-  oldbase:     { name: "Old Base", boss: ["grom", "gguard", "gguard", "gguard"], bossName: "Colonel Grom", intro: "軍事基地の中庭を、Colonel Gromの部隊が固めている。" },
-  exodus:     { name: "Exodus Port", boss: ["vorne", "shieldman", "gunner"], bossName: "Commander Vorne", intro: "最後の脱出船の前に、封鎖部隊OBSIDIANの司令官Vorneが立ちはだかる。部下が倒れると、本人が前に出てくる。" },
-  lakeside:   { name: "Lakeside Resort", boss: ["ven", "escort", "escort"], bossName: "Doktor Ven", intro: "保養所の医務室。Doktor Venが手下を治療しながら待ち構える。" },
+  harbor:     { name: "巡礼者の野営地", mark: "営", boss: ["zarev", "escort", "escort"], bossName: "最初の巡礼者", intro: "焚き火の跡を、付き人たちが囲んでいる。" },
+  mainst:     { name: "崩れ門", mark: "門", boss: ["borov", "escort", "sniper"], bossName: "留守居のヘイム", intro: "崩れた門の上に、人影が座っている。" },
+  oldtown:  { name: "墓標の石段", mark: "段", boss: ["strak", "escort", "escort"], bossName: "石段を掃く者", intro: "石段の上から、何かを掃く音がする。" },
+  northwoods:       { name: "霧の森", mark: "霧", boss: ["mirash", "escort", "escort"], bossName: "霧の花嫁イェナ", intro: "霧の奥で、白いものが揺れている。" },
+  plant7:     { name: "古い鋳造所", mark: "炉", boss: ["hammerhead"], bossName: "鐘鋳りドルヴ", intro: "炉の奥で、槌を打つ音が続いている。" },
+  ringmall: { name: "環の回廊", mark: "環", boss: ["rex"], bossName: "十二番目の歩哨", intro: "回廊の先から、重い足音が近づいてくる。" },
+  northcape:   { name: "風鳴りの岬", mark: "岬", boss: ["rook", "mortar", "kestrel"], bossName: "三人の弔い人", intro: "風の中に、三つの喪服が立っている。1人倒すと、残りが激昂する。" },
+  oldbase:     { name: "見張り砦", mark: "砦", boss: ["grom", "gguard", "gguard", "gguard"], bossName: "点呼を取る者", intro: "砦の中庭で、誰かが名を読み上げている。" },
+  exodus:     { name: "玉座の前庭", mark: "座", boss: ["vorne", "shieldman", "gunner"], bossName: "頂のアウレル", intro: "玉座の前で、白い髪の男が待っている。部下が倒れると、本人が前に出てくる。" },
+  lakeside:   { name: "白い湖の療養院", mark: "湖", boss: ["ven", "escort", "escort"], bossName: "院長モルガ", intro: "療養院の廊下に、薬の匂いが満ちている。手下を治療しながら戦う。" },
 };
 const STAGES = [
   { maps: ["harbor", "mainst", "oldtown"], scale: { hp: 1, atk: 1 }, steps: RUN_STEPS,
@@ -50,10 +51,11 @@ const STAGES = [
 const LAST_STAGE = 3;          // ここのボスを倒せば通常クリア
 const TRUE_STAGE = STAGES.length; // ここのボスを倒せば真のクリア
 const EVENTS = ["jacket", "wounded", "stash", "cabin", "cache", "vehicle", "galtJob", "mayCall"];
+const TRADER_NAME = { Galt: "研ぎ師", May: "薬売り", Haze: "骨董屋" }; // 行商人の呼び名(キーは保存データ用)
 const TRADERS = {
-  Galt: "武器商。手榴弾、スキル購入、スキル強化",
-  May: "医療。治療、医薬品",
-  Haze: "改造屋。レリック、スキル強化",
+  Galt: "火壺、スキルの習得と強化",
+  May: "治療と薬",
+  Haze: "レリック、スキルの強化",
 };
 
 class Run {
@@ -64,7 +66,7 @@ class Run {
   }
   constructor(seed = Date.now(), partyNames = CFG.party, opts = {}) {
     this.seed = seed; this.rrs = (seed ^ 0x9e3779b9) >>> 0;
-    this.members = PARTY_ALL.filter(p => partyNames.includes(p.name)).map((p, i) => makeMember(p, false, i));
+    this.members = PARTY_ALL.filter(p => partyNames.includes(p.key || p.name)).map((p, i) => makeMember(p, false, i));
     this.items = ["medkit"]; this.rub = 60; this.med = { left: CFG.medStart };
     this.stage = 1; this.map = this.pick(STAGES[0].maps); this.step = 0; this.journal = [];
     this.phase = "map"; this.nodes = this.genNodes(); this.offer = null; this.battle = null; this.event = null;
@@ -127,7 +129,7 @@ class Run {
     if (n.type === "boss") return this.startBattle(MAPS[this.map].boss, "boss");
     if (n.type === "trader") return this.openTrader(n.who);
     if (n.type === "event") return this.openEvent();
-    if (n.type === "rest") { for (const u of this.members) { u.hp = Math.min(u.max, Math.max(1, u.hp) + Math.ceil(u.max * (CFG.restHeal + (this.has("ration") ? 0.15 : 0)))); u.fract = false; } this.note("安全地帯で休んだ"); this.restDone = true; this.phase = "rest"; }
+    if (n.type === "rest") { for (const u of this.members) { u.hp = Math.min(u.max, Math.max(1, u.hp) + Math.ceil(u.max * (CFG.restHeal + (this.has("ration") ? 0.15 : 0)))); u.fract = false; } this.note("安息地で休んだ"); this.restDone = true; this.phase = "rest"; }
   }
   startBattle(ids, kind) {
     const names = { battle: "戦闘", elite: "強敵", boss: "ボス" };
@@ -140,18 +142,14 @@ class Run {
   endBattle() {
     const b = this.battle, kind = this.battleKind;
     if (this.has("rig")) this.apCarry = Math.floor(b.ap / 2);
-    if (b.result === "lose") { this.phase = "over"; this.note(`ステージ${this.stage}の${this.step >= this.steps ? "ボス戦" : (this.step + 1) + "地点目"}で全滅`); return; }
+    if (b.result === "lose") { this.phase = "over"; this.note(`${LAYER[this.stage]}の${this.step >= this.steps ? "ボス戦" : (this.step + 1) + "地点目"}で全滅`); return; }
     for (const u of this.members) if (u.hp <= 0) { u.hp = this.has("fieldManual") ? Math.ceil(u.max * 0.25) : 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
     const ah = this.has("combatDrug") ? 0 : ((this.has("radio") ? 0.3 : CFG.afterHeal) + (this.has("canteen") ? 0.05 : 0)) * (diffMods(this.diff).heal || 1);
     for (const u of this.members) u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * ah));
     if (kind === "boss") {
       this.stats.bosses = (this.stats.bosses || 0) + 1;
       this.note(`${MAPS[this.map].bossName}を撃破`); (this.bossesKilled = this.bossesKilled || []).push(this.map);
-      if (this.stage >= TRUE_STAGE) { this.clearType = "true"; this.phase = "clear"; this.note("Exodus Portから脱出した"); return; }
-      if (this.stage >= LAST_STAGE) {
-        if (this.frags >= FRAG_NEED) { this.phase = "gate"; return; } // 進むか、ここで脱出するか
-        this.clearType = "normal"; this.phase = "clear"; return;
-      }
+      if (this.stage >= TRUE_STAGE) { this.clearType = "true"; this.phase = "clear"; this.note("頂にたどり着いた"); return; }
       // ステージクリア報酬: クレジット・レリック・スキル(上限なら強化)・回復
       const rub = 150; this.rub += rub;
       const sh = this.stageHealText();
@@ -161,10 +159,7 @@ class Run {
       this.phase = "reward"; return;
     }
     this.stats.battles++;
-    this.obsKills = (this.obsKills || 0) + b.enemies.filter(e => e.hp <= 0 && /^OBS /.test(e.name)).length; // OBSIDIANの兵の撃破数(解放条件用)
-    let fragGot = false;
-    if (this.pendingFrag) { this.pendingFrag = false; fragGot = this.gainFrag("検問所を突破"); }
-    else if (kind === "elite") fragGot = this.gainFrag("強敵から回収");
+    this.obsKills = (this.obsKills || 0) + b.enemies.filter(e => e.hp <= 0 && e.obs).length; // OBSIDIANの兵の撃破数(解放条件用)
     let rub = (kind === "elite" ? 100 + Math.floor(this.rand() * 30) : 45 + Math.floor(this.rand() * 30));
     const sl = b.enemies.filter(e => e.loot && e.hp <= 0 && !e.escaped).reduce((x, e) => x + e.loot, 0); // 密輸人などを倒した分
     if (sl) { rub += sl; }
@@ -172,15 +167,14 @@ class Run {
     if (this.has("coins")) rub += 15;
     if (this.has("contract")) rub *= 2;
     const loot = [];
-    if (b.stats.escaped) { rub = Math.max(0, rub - FLEE_PENALTY * b.stats.escaped); loot.push(`${b.stats.escaped}体に逃げられた(-${FLEE_PENALTY * b.stats.escaped}cr)`); }
+    if (b.stats.escaped) { rub = Math.max(0, rub - FLEE_PENALTY * b.stats.escaped); loot.push(`${b.stats.escaped}体に逃げられた(-${FLEE_PENALTY * b.stats.escaped}銀片)`); }
     if (this.quest) { // Galtの依頼: 次の戦闘で誰も倒れずに勝つ
-      if (!b.stats.anyDown) { rub += 120; loot.push("依頼達成 +120cr"); this.note("Galtの依頼を達成"); }
-      else { loot.push("依頼失敗"); this.note("Galtの依頼に失敗"); }
+      if (!b.stats.anyDown) { rub += 120; loot.push("頼みを果たした +120銀片"); this.note("研ぎ師の頼みを果たした"); }
+      else { loot.push("頼みを果たせなかった"); this.note("研ぎ師の頼みを果たせなかった"); }
       this.quest = null;
     }
     this.rub += rub;
     if (this.rand() < (kind === "elite" ? 1 : 0.5)) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < ITEM_MAX) { this.items.push(it); loot.push(ITEMS[it].name); } }
-    if (fragGot) loot.push(`通行証の断片 ${this.frags}/${FRAG_NEED}`);
     this.reward = { rub, loot };
     if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.rollRelic(); if (r) { this.gainRelic(r); this.reward.relic = r; } }
     else { this.offer = null; if (kind === "battle") this.small = this.smallOffer(); }
@@ -197,7 +191,7 @@ class Run {
   stageHealText() {
     const full = this.has("surgeon"), rate = full ? 1 : (diffMods(this.diff).stageHeal ?? 0.5);
     for (const u of this.members) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * rate)); u.bleed = u.fract = false; }
-    return full ? "外科キット: 全員のHPが全回復、状態異常回復" : `全員HP+${Math.round(rate * 100)}%、状態異常回復`;
+    return full ? `${RELICS.surgeon.name}: 全員のHPが全回復、状態異常回復` : `全員HP+${Math.round(rate * 100)}%、状態異常回復`;
   }
   skillOffer() {
     const cands = [];
@@ -228,7 +222,7 @@ class Run {
       u.skills = u.skills.filter(x => x !== drop); u.up = u.up.filter(x => x !== drop); this.note(`${u.name} は ${SKILLS[drop].name} を外した`);
     }
     u.skills.push(s); this.stats.skillsGot++; this.note(`${u.name} が ${SKILLS[s].name} を習得`);
-    if (this.has("blackbox")) { const c = []; for (const m of this.members) for (const k of m.skills) if (this.canLevel(m, k)) c.push([m, k]); const x = c.length ? this.pick(c) : null; if (x) this.levelUp(x[0], x[1], "ブラックボックス: "); }
+    if (this.has("blackbox")) { const c = []; for (const m of this.members) for (const k of m.skills) if (this.canLevel(m, k)) c.push([m, k]); const x = c.length ? this.pick(c) : null; if (x) this.levelUp(x[0], x[1], `${RELICS.blackbox.name}: `); }
     return true;
   }
   // スキル報酬: i=覚える候補の番号(drop=入れ替えで外すスキル)/ "up" と {u,s}=好きなスキルを1段階強化 / null=見送る(+30cr)
@@ -236,7 +230,7 @@ class Run {
     if (this.relicOffer) this.relicOffer = null; // レリックの3択を飛ばした場合
     if (i === "up" && arg) { if (!this.levelUp(arg.u, arg.s)) return false; }
     else if (i != null && this.offer && this.offer[i]) { const { u, s } = this.offer[i]; if (!this.learn(u, s, arg)) return false; }
-    else if (this.offer) { this.rub += 30; this.note("スキルを見送り、+30cr"); }
+    else if (this.offer) { this.rub += 30; this.note("スキルを見送り、+30銀片"); }
     this.offer = null; this.small = null; this.next(); return true;
   }
   // 通常戦闘の小さな成長(3択): up=好きなスキルを1段階(50%で出る。出ないときは item=消耗品) / hp=1人の最大HP+10 / cr=クレジット
@@ -252,8 +246,7 @@ class Run {
   // ステージ3のボス後: go=true でExodus Portへ、false でここで脱出(通常クリア)
   gateChoose(go) {
     if (this.phase !== "gate") return;
-    if (!go) { this.clearType = "normal"; this.phase = "clear"; this.note("断片を使わずに脱出した"); return; }
-    this.note("通行証を組み立て、Exodus Portへ向かう");
+        this.note("第四層へ登る");
     const rub = 150; this.rub += rub;
     const sh = this.stageHealText();
     this.relicOffer = this.bossRelicOffer();
@@ -261,7 +254,7 @@ class Run {
     this.offer = this.skillOffer(); this.stageAdvance = true; this.phase = "reward";
   }
   next() {
-    if (this.stageAdvance) { this.stageAdvance = false; this.stage++; this.step = 0; this.fragStage = false; this.map = this.pick(this.stageDef.maps); this.note(`ステージ${this.stage}: ${MAPS[this.map].name}`); }
+    if (this.stageAdvance) { this.stageAdvance = false; this.stage++; this.step = 0; this.fragStage = false; this.map = this.pick(this.stageDef.maps); this.note(`${LAYER[this.stage]}: ${MAPS[this.map].name}`); }
     else this.step++;
     this.nodes = this.genNodes(); this.phase = "map"; this.event = null; this.shop = null;
   }
@@ -307,31 +300,31 @@ class Run {
   // --- イベント ---
   openEvent() {
     // 検問所: 断片がまだ取れていないステージ(1〜3)だけ。他のイベントと同じ確率で混ざる
-    const pool = !this.fragStage && this.stage <= LAST_STAGE ? [...EVENTS, "checkpoint"] : EVENTS;
+    const pool = EVENTS;
     this.event = { id: this.pick(pool), done: null }; this.phase = "event";
   }
   eventView() {
     const id = this.event.id;
     const cp = CHECKPOINT[Math.min(this.stage, 3) - 1], cpName = cp.length > 1 ? `${ENEMIES[cp[0]].name} ${cp.length}人` : ENEMIES[cp[0]].name;
     const V = {
-      jacket: { title: "放置されたジャケット", text: "建物の陰にジャケットが落ちている。ポケットが膨らんでいるが、近くで足音もする。",
-        opts: ["調べる(物資が出るか、Strayに見つかるか)", "無視して進む"] },
-      wounded: { title: "負傷したStray", text: "壁にもたれたStrayが手を上げている。「薬をくれたら金をやる」",
-        opts: ["消耗品を1つ渡す(+110cr)", "立ち去る"] },
-      stash: { title: "鍵のかかったスタッシュ", text: "古い木箱。こじ開ければ中身は手に入るが、音が響く。",
-        opts: ["こじ開ける(誰か1人が被弾 HP-20、+90crと物資)", "放っておく"] },
-      cabin: { title: "静かな小屋", text: "しばらく身を潜められそうだ。",
-        opts: ["休む(全員HP+30%、骨折は治る)", "武器を整備する(スキル1つを強化)"] },
-      cache: { title: "無線で入った情報", text: "近くに隠し物資があるらしい。罠の可能性もある。",
-        opts: ["取りに行く(半々で +2物資 / 全員HP-12)", "聞かなかったことにする"] },
-      vehicle: { title: "放棄された車両", text: "道路脇に放置された軍用車。荷台に何か積まれているが、周囲は見通しが悪い。",
+      jacket: { title: "置き去りの荷", text: "段の陰に、誰かの荷が置かれている。近くで足音もする。",
+        opts: ["調べる(物資が出るか、巡礼者に見つかるか)", "無視して進む"] },
+      wounded: { title: "倒れた巡礼者", text: "壁にもたれた巡礼者が手を上げている。「薬をくれたら銀をやる」",
+        opts: ["消耗品を1つ渡す(+110銀片)", "立ち去る"] },
+      stash: { title: "錠のかかった箱", text: "古い木箱。こじ開ければ中身は手に入るが、音が響く。",
+        opts: ["こじ開ける(誰か1人が怪我 HP-20、+90銀片と物資)", "放っておく"] },
+      cabin: { title: "崩れた祠", text: "しばらく身を潜められそうだ。",
+        opts: ["休む(全員HP+30%、骨折は治る)", "刃を研ぐ(スキル1つを強化)"] },
+      cache: { title: "壁の書き付け", text: "近くに物資を隠した、と書いてある。罠かもしれない。",
+        opts: ["探しに行く(半々で +2物資 / 全員HP-12)", "見なかったことにする"] },
+      vehicle: { title: "打ち捨てられた荷車", text: "段の脇に、壊れた荷車が置かれている。荷台に何か積まれているが、周囲は見通しが悪い。",
         opts: ["荷台を漁る(6割でレリック / 4割で待ち伏せされ戦闘)", "通り過ぎる"] },
-      galtJob: { title: "Galtからの依頼", text: "「次の戦闘、誰も倒れずに片付けてみせろ。報酬は弾む」",
-        opts: ["引き受ける(次の戦闘で誰も倒れずに勝てば +120cr)", "断る"] },
+      galtJob: { title: "研ぎ師の頼み", text: "「次の戦い、誰も倒れずに片付けてみせろ。礼は弾む」",
+        opts: ["引き受ける(次の戦闘で誰も倒れずに勝てば +120銀片)", "断る"] },
       checkpoint: { title: "封鎖部隊の検問所", text: `道路を塞ぐ検問所。詰所の机に、Exodus Portへの通行証の断片が置かれているのが見える。見張りは${cpName}。`,
         opts: [`強行突破(${cpName}と戦闘。勝てば断片)`, `賄賂を渡す(${BRIBE}cr: 断片を受け取る)`, "立ち去る"] },
-      mayCall: { title: "Mayからの無線", text: "「近くにいるなら診てあげる。お代はいただくけれど」",
-        opts: ["診てもらう(80cr: 全員全快、状態異常も治る)", "断る"] },
+      mayCall: { title: "薬売りの呼び声", text: "「近くにいるなら診てあげる。お代はいただくけれど」",
+        opts: ["診てもらう(80銀片: 全員全快、状態異常も治る)", "断る"] },
     };
     return V[id];
   }
@@ -341,15 +334,15 @@ class Run {
     const gain = () => { const k = this.pick(Object.keys(ITEMS)); if (this.items.length < ITEM_MAX) { this.items.push(k); return ITEMS[k].name; } return "(所持品がいっぱい)"; };
     if (id === "jacket" && i === 0) {
       if (this.rand() < 0.55) res = `${gain()}を見つけた。`;
-      else { this.event.done = "Strayに見つかった!"; this.startBattle(["strayW"], "battle"); return; }
+      else { this.event.done = "巡礼者に見つかった!"; this.startBattle(["strayW"], "battle"); return; }
     }
     if (id === "wounded" && i === 0) {
       if (!this.items.length) return false;
-      this.items.splice(Math.floor(this.rand() * this.items.length), 1); this.rub += 110; res = "Strayはクレジットを投げてよこした。+110cr";
+      this.items.splice(Math.floor(this.rand() * this.items.length), 1); this.rub += 110; res = "巡礼者は銀片を投げてよこした。+110銀片";
     }
     if (id === "stash" && i === 0) {
       const v = this.pick(al.filter(u => u.hp > 20) .length ? al.filter(u => u.hp > 20) : al);
-      v.hp = Math.max(1, v.hp - 20); this.rub += 90; res = `${v.name} が被弾した(HP-20)。+90cr、${gain()}を手に入れた。`;
+      v.hp = Math.max(1, v.hp - 20); this.rub += 90; res = `${v.name} が怪我をした(HP-20)。+90銀片、${gain()}を手に入れた。`;
     }
     if (id === "cabin" && i === 0) { for (const u of al) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * 0.3)); u.fract = false; } res = "全員が少し回復した。"; }
     if (id === "cabin" && i === 1) {
@@ -365,7 +358,7 @@ class Run {
       if (this.rand() < 0.6 && r) { this.gainRelic(r); res = `荷台からレリック「${RELICS[r].name}」を見つけた。`; }
       else { this.event.done = "待ち伏せだ!"; this.startBattle(["strayS", "strayW"], "battle"); return true; }
     }
-    if (id === "galtJob" && i === 0) { this.quest = { type: "noDown" }; res = "依頼を引き受けた。次の戦闘で誰も倒れずに勝てば報酬。"; }
+    if (id === "galtJob" && i === 0) { this.quest = { type: "noDown" }; res = "頼みを引き受けた。次の戦闘で誰も倒れずに勝てば礼が出る。"; }
     if (id === "mayCall" && i === 0) {
       if (this.rub < 80) return false;
       this.rub -= 80; for (const u of al) { u.hp = u.max; u.bleed = u.fract = false; } res = "全員の手当てが済んだ。";
@@ -388,29 +381,29 @@ class Run {
 // やり込み用の解放(元ボス・OBSIDIAN)は回数を重ねる条件にしてある。idを変えると、前の条件で解放済みでも解放し直しになる
 const U = (id, kind, key, cond, need, val) => ({ id, kind, key, cond, need, val, test: t => val(t) >= need });
 const UNLOCKS = [
-  U("volkRecon", "char", "VOLK Recon", "ステージ1のボスを倒す", 1, t => t.maxBossStage >= 1 ? 1 : 0),
-  U("argusRecon", "char", "ARGUS Recon", "ステージ2のボスを倒す", 1, t => t.maxBossStage >= 2 ? 1 : 0),
+  U("volkRecon", "char", "VOLK Recon", "第一層のボスを倒す", 1, t => t.maxBossStage >= 1 ? 1 : 0),
+  U("argusRecon", "char", "ARGUS Recon", "第二層のボスを倒す", 1, t => t.maxBossStage >= 2 ? 1 : 0),
   U("vesna2", "char", "Vesna", "通算8回出撃する", 8, t => t.runs),
   U("hawke2", "char", "Hawke", "強敵を通算15回倒す", 15, t => t.elites),
-  U("noor2", "char", "Noor", "脱出に通算3回成功する(通常クリア以上)", 3, t => t.clears),
-  U("kodiak2", "char", "Kodiak", "ステージ3のボスを通算3回倒す", 3, t => t.s3Kills),
-  U("hammer2", "char", "Hammerhead", "Hammerheadを通算10回倒す", 10, t => t.bossKills.plant7 || 0),
-  U("mirash2", "char", "Mirash", "Mirashを通算10回倒す", 10, t => t.bossKills.northwoods || 0),
-  U("ven2", "char", "Doktor Ven", "Doktor Venを通算10回倒す", 10, t => t.bossKills.lakeside || 0),
-  U("obsop2", "char", "OBS Operator", "OBSIDIANの兵を通算60体倒す", 60, t => t.obsKills),
-  U("vorne2", "char", "Commander Vorne", "Commander Vorneを通算10回倒す", 10, t => t.bossKills.exodus || 0),
-  U("sable", "char", "Sable", "LOCKDOWNで真のクリア", 1, t => t.trueBy.gold ? 1 : 0),
+  U("noor2", "char", "Noor", "頂に通算2回たどり着く", 2, t => t.clears),
+  U("kodiak2", "char", "Kodiak", "第三層のボスを通算3回倒す", 3, t => t.s3Kills),
+  U("hammer2", "char", "Hammerhead", "鐘鋳りドルヴを通算10回倒す", 10, t => t.bossKills.plant7 || 0),
+  U("mirash2", "char", "Mirash", "霧の花嫁イェナを通算10回倒す", 10, t => t.bossKills.northwoods || 0),
+  U("ven2", "char", "Doktor Ven", "院長モルガを通算10回倒す", 10, t => t.bossKills.lakeside || 0),
+  U("obsop2", "char", "OBS Operator", "玉座の衛士を通算60体倒す", 60, t => t.obsKills),
+  U("vorne2", "char", "Commander Vorne", "頂のアウレルを通算10回倒す", 10, t => t.bossKills.exodus || 0),
+  U("sable", "char", "Sable", "苦行で頂にたどり着く", 1, t => t.trueBy.gold ? 1 : 0),
   U("dogtag", "relic", "dogtag", "強敵を通算5回倒す", 5, t => t.elites),
   U("wallet", "relic", "wallet", "通算3回出撃する", 3, t => t.runs),
-  U("holo", "relic", "holo", "一度脱出に成功する(通常クリア以上)", 1, t => t.clears),
-  U("rig", "relic", "rig", "1回の出撃で通行証の断片を3つ集める", 3, t => t.maxFrags),
+  U("holo", "relic", "holo", "一度、頂にたどり着く", 1, t => t.clears),
+  U("rig", "relic", "rig", "第三層のボスを倒す", 1, t => t.maxBossStage >= 3 ? 1 : 0),
   U("lootbag", "relic", "lootbag", "通算10回出撃する", 10, t => t.runs),
   U("manual", "relic", "manual", "強敵を通算25回倒す", 25, t => t.elites),
   U("flare", "relic", "flare", "ボスを通算10回倒す", 10, t => Object.values(t.bossKills).reduce((a, b) => a + b, 0)),
-  U("adrenal", "relic", "adrenal", "ステージ3のボスを通算5回倒す", 5, t => t.s3Kills),
-  U("goggles", "relic", "goggles", "OBSIDIANの兵を通算20体倒す", 20, t => t.obsKills),
-  U("ceramic", "relic", "ceramic", "真のクリアを1回達成する", 1, t => t.trueClears),
-  U("surgeon", "relic", "surgeon", "LOCKDOWNで脱出に成功する(通常クリア以上)", 1, t => t.clearBy.gold ? 1 : 0),
+  U("adrenal", "relic", "adrenal", "第三層のボスを通算5回倒す", 5, t => t.s3Kills),
+  U("goggles", "relic", "goggles", "玉座の衛士を通算20体倒す", 20, t => t.obsKills),
+  U("ceramic", "relic", "ceramic", "頂に通算4回たどり着く", 4, t => t.clears),
+  U("surgeon", "relic", "surgeon", "苦行で頂にたどり着く", 1, t => t.clearBy.gold ? 1 : 0),
 ];
 const META_VER = 1;
 // 難易度(名前は仮。シルバーが現在の内容。ゴールド以降は未実装で、解放条件だけ決めてある)
@@ -418,11 +411,11 @@ const META_VER = 1;
 // mods: hp/atk=雑魚の補正, bossHp/bossAtk=ボスの補正, heal=戦闘後の回復の倍率, stageHeal=ステージ突破時の回復割合,
 //       price=トレーダー価格の倍率, eliteExtra=このステージ以降、強敵戦に1体追加
 const DIFFS = [
-  { id: "silver", name: "PATROL", desc: "標準の難易度", ready: true, mods: {} },
-  { id: "gold", name: "LOCKDOWN", desc: "敵が強くなる(HP+3〜9%・攻撃+2〜6%、ボスも。ステージ1は控えめで、ステージ3が最も厳しい)、戦闘後の回復15%→10%、ステージ突破時の回復50%→35%、トレーダー価格+25%", need: "silver", ready: true,
+  { id: "silver", name: "巡礼", desc: "標準の難易度", ready: true, mods: {} },
+  { id: "gold", name: "苦行", desc: "敵が強くなる(HP+3〜9%・攻撃+2〜6%、ボスも。第一層は控えめで、第三層が最も厳しい)、戦闘後の回復15%→10%、層を越えたときの回復50%→35%、行商人の価格+25%", need: "silver", ready: true,
     // hp/atk/bossHp/bossAtk は配列ならステージごとの値(1〜4)。序盤は控えめ、後半ほど厳しく
     mods: { hp: [1.03, 1.06, 1.09, 1.05], atk: [1.02, 1.04, 1.06, 1.03], bossHp: [1.03, 1.06, 1.09, 1.05], bossAtk: [1.02, 1.04, 1.06, 1.03], heal: 2 / 3, stageHeal: 0.35, price: 1.25 } },
-  { id: "diamond", name: "BLACKOUT", desc: "さらに上の段階(準備中)", need: "gold", ready: false, mods: {} },
+  { id: "diamond", name: "殉教", desc: "さらに上の段階(準備中)", need: "gold", ready: false, mods: {} },
 ];
 const diffMods = id => (DIFFS.find(d => d.id === id) || DIFFS[0]).mods;
 function diffOpen(m, id) { const d = DIFFS.find(x => x.id === id); return !d.need || !!(m.trueBy && m.trueBy[d.need]); }
@@ -469,7 +462,7 @@ function metaSync(m, run) {
   for (const u of UNLOCKS) if (!m.unlocked.includes(u.id) && u.test(t)) { m.unlocked.push(u.id); fresh.push(u); }
   return fresh;
 }
-function unlockName(u) { return u.kind === "char" ? u.key : `レリック「${RELICS[u.key].name}」`; }
+function unlockName(u) { return u.kind === "char" ? (PARTY_ALL.find(p => p.key === u.key) || { name: u.key }).name : `レリック「${RELICS[u.key].name}」`; }
 
 // ===== ボット用: 報酬画面での選び方(シミュレーション用) =====
 // pref: 欲しいスキルの順(前ほど優先)。強化はいちばん数値の大きいスキルへ
@@ -513,12 +506,14 @@ function loadRun(str) {
     frags: d.frags || 0, fragStage: !!d.fragStage, pendingFrag: !!d.pendingFrag, clearType: d.clearType || null,
     lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null, small: d.small || null });
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
+  for (const u of r.members) if (!u.key) { const p = PARTY_ALL.find(q => q.key === u.name); if (p) { u.key = p.key; u.name = p.name; } } // 名前の置き換え前の保存
   const byId = id => r.members.find(u => u.id === id) || null;
   r.offer = d.offer ? d.offer.map(o => ({ u: byId(o.u), s: o.s })) : null;
   r.upCands = d.upCands ? d.upCands.map(c => ({ u: byId(c.u), s: c.s })) : null;
   r.shop = d.shop ? { ...d.shop, goods: d.shop.goods.map(g => g.u ? { ...g, u: byId(g.u) } : g) } : null;
   r.battle = null;
   if (d.battle) r.battle = loadBattle(d.battle, r.members, r.items, r.med, r.relics);
+  if (r.phase === "gate") r.gateChoose(true); // 欠片の仕組みを外す前の保存: そのまま第四層へ
   return r;
 }
 

@@ -15,7 +15,7 @@ with sync_playwright() as p:
       new MutationObserver(ms=>{ for(const m of ms){ const n=m.target.nodeType===3?m.target.parentNode:(m.addedNodes[0]||m.target); if(n&&n.classList&&n.classList.contains('ln')) chk(n); else if(m.addedNodes) for(const a of m.addedNodes) if(a.classList&&a.classList.contains('ln')) chk(a); } }).observe(document.getElementById('log'),{childList:true,subtree:true,characterData:true});
     })()""")
     C=lambda t: pg.locator(".op:not([disabled])",has_text=t).last.evaluate("e=>e.click()")
-    for t in ["出撃","PATROL","出撃 ▶"]: C(t); pg.wait_for_timeout(200)
+    for t in ["挑む","巡礼","登る"]: C(t); pg.wait_for_timeout(500)
     rnd=random.Random(seed)
     encs=['["strayW","strayS","dog"]','["bomber","trapper","strayS"]','["thrower","brute","smedic"]','["zealot","volk","strayW"]','["looter","lookout","dog"]']
     for fight in range(3):
@@ -31,5 +31,5 @@ with sync_playwright() as p:
             ops=pg.locator(".op:not([disabled])"); n=ops.count()
             labs=[ops.nth(i).locator("b").inner_text() for i in range(n)]
             cand=[i for i,l in enumerate(labs) if l not in ("戻る","状態を見る")]
-            ops.nth(rnd.choice(cand) if cand else 0).evaluate("e=>e.click()"); pg.wait_for_timeout(20)
+            ops.nth(rnd.choice(cand) if cand else 0).evaluate("e=>e.click()"); pg.wait_for_timeout(260)
     mm=pg.evaluate("__mm"); print("mismatches", len(mm)); print("\n".join(mm[:25])); print("errors",errs); br.close()

@@ -257,13 +257,13 @@ try {
   encIdx = +localStorage.getItem("versk-enc2") || 0;
   mode = localStorage.getItem("versk-mode") === "single" ? "single" : "run";
 } catch (e) {}
-if (!Array.isArray(CFG.party) || CFG.party.length !== 3 || !CFG.party.every(n => PARTY_ALL.some(p => p.name === n))) CFG.party = [...CFG_DEFAULT.party];
+if (!Array.isArray(CFG.party) || CFG.party.length !== 3 || !CFG.party.every(n => PARTY_ALL.some(p => (p.key || p.name) === n))) CFG.party = [...CFG_DEFAULT.party];
 if (!(encIdx >= 0 && encIdx < ENCOUNTERS.length)) encIdx = 0;
 function save() { try { localStorage.setItem("versk-cfg2", JSON.stringify(CFG)); localStorage.setItem("versk-enc2", encIdx); localStorage.setItem("versk-mode", mode); } catch (e) {} }
 
 // ---------- 編成 ----------
 function renderPick() {
-  $("pick").innerHTML = PARTY_ALL.map(p => `<button class="pk ${CFG.party.includes(p.name) ? "on" : ""}" data-n="${p.name}" aria-pressed="${CFG.party.includes(p.name)}">
+  $("pick").innerHTML = PARTY_ALL.map(p => `<button class="pk ${CFG.party.includes(p.key) ? "on" : ""}" data-n="${p.key}" aria-pressed="${CFG.party.includes(p.key)}">
     <b>${p.name}</b><small>${p.role} HP${p.hp} 速${p.spd} 攻${p.atk}</small></button>`).join("");
 }
 $("pick").addEventListener("click", e => {
@@ -271,7 +271,7 @@ $("pick").addEventListener("click", e => {
   const n = b.dataset.n, on = CFG.party.includes(n);
   if (on) CFG.party = CFG.party.filter(x => x !== n);
   else if (CFG.party.length >= 3) { $("pickmsg").textContent = "3人まで。先に誰かを外してください"; return; }
-  else CFG.party = PARTY_ALL.map(p => p.name).filter(x => x === n || CFG.party.includes(x));
+  else CFG.party = PARTY_ALL.map(p => p.key).filter(x => x === n || CFG.party.includes(x));
   $("pickmsg").textContent = CFG.party.length < 3 ? `あと${3 - CFG.party.length}人選んでください` : mode === "run" && R && R.step > 0 ? "「新しい連戦」で反映されます" : "";
   renderPick();
   if (CFG.party.length === 3) { save(); if (mode === "single") newBattle(); else if (!R || (R.step === 0 && R.phase === "map")) newRun(); }
@@ -322,7 +322,7 @@ function renderRunbar() {
   const total = R.steps + 1;
   const dots = Array.from({ length: total }, (_, i) => `<i class="${i === total - 1 ? "b" : ""} ${i < R.step ? "d" : i === R.step ? "c" : ""}"></i>`).join("");
   $("runbar").innerHTML = `<span><b>ステージ${R.stage}</b> ${esc(MAPS[R.map].name)}</span><span class="steps" aria-label="進行 ${Math.min(R.step + 1, total)}/${total}">${dots}</span>
-    ${R.stage <= LAST_STAGE ? `<span class="chip">通行証の断片 ${R.frags || 0}/${FRAG_NEED}</span>` : `<span class="chip aim">隠しステージ</span>`}<span class="rub num">${R.rub}cr</span>${CFG.healRule === "pool" ? `<span class="chip">医療物資 ${R.med.left}</span>` : ""}
+    <span class="chip">${LAYER[R.stage]}</span><span class="rub num">銀片 ${R.rub}</span>${CFG.healRule === "pool" ? `<span class="chip">医療物資 ${R.med.left}</span>` : ""}
     <span class="inv">${R.items.length ? R.items.map(k => `<span class="chip">${esc(ITEMS[k].name)}</span>`).join("") : '<span class="chip">所持品なし</span>'}<span class="chip">${R.items.length}/${5}</span></span>
     ${R.relics.length ? `<span class="inv">${R.relics.map(r => `<span class="chip relic" title="${esc(RELICS[r].desc)}">${esc(RELICS[r].name)}</span>`).join("")}</span>` : ""}`;
 }
@@ -364,7 +364,7 @@ function renderRun() {
       ${partyMini()}${jr}`;
   } else if (R.phase === "reward") {
     const rw = R.reward;
-    v.innerHTML = `<h2>${rw.stageClear ? (R.stage === LAST_STAGE ? "通行証を組み立てた — 次は隠しステージ4 Exodus Port" : `ステージ${R.stage} 突破`) : "勝利"}</h2><p class="lead">+${rw.rub}cr${rw.loot.length ? "、" + rw.loot.map(esc).join("、") : ""}</p>
+    v.innerHTML = `<h2>${rw.stageClear ? `${LAYER[R.stage]}を越えた` : "勝利"}</h2><p class="lead">銀片+${rw.rub}${rw.loot.length ? "、" + rw.loot.map(esc).join("、") : ""}</p>
       ${rw.relic ? `<p class="lead"><b>レリック「${esc(RELICS[rw.relic].name)}」を手に入れた</b> — ${esc(RELICS[rw.relic].desc)}</p>` : ""}
       ${R.relicOffer && R.relicOffer.length ? `<p class="lead"><b>ボス撃破の報酬: レリックを1つ選ぶ</b></p>
         <div class="opts">${R.relicOffer.map((r, i) => `<button class="opt" data-relic="${i}"><b>${esc(RELICS[r].name)}(${TIER_NAME[RELICS[r].tier]})</b><span>${esc(RELICS[r].desc)}</span></button>`).join("")}
@@ -373,16 +373,16 @@ function renderRun() {
       R.small && R.small.length ? `<p class="lead"><b>成長: 1つ選ぶ</b></p><div class="opts">
         ${R.small.some(x => x.k === "up") ? `<button class="opt" data-small="up" ${R.canUpgrade() ? "" : "disabled"}><b>スキルを強化</b><span>候補3つから1つ</span></button>` : `<button class="opt" data-small="item" ${R.items.length >= ITEM_MAX ? "disabled" : ""}><b>${esc(ITEMS[R.small.find(x => x.k === "item").item].name)}を拾う</b><span>消耗品</span></button>`}
         ${R.members.map(u => `<button class="opt" data-smhp="${u.id}"><b>${esc(u.name)}を鍛える</b><span>最大HP+10</span></button>`).join("")}
-        <button class="opt" data-small="cr"><b>物資を漁る</b><span>+${(R.small.find(x => x.k === "cr") || {}).v || 40}cr</span></button></div>` :
+        <button class="opt" data-small="cr"><b>物資を漁る</b><span>+${(R.small.find(x => x.k === "cr") || {}).v || 40}銀片</span></button></div>` :
       R.offer && R.offer.length ? `<p class="lead"><b>スキルを1つ覚えるか、好きなスキルを1段階強化</b></p>
         <div class="opts">${R.offer.map((o, i) => { const k = skillInfo(o.s); const full = o.u.skills.length >= SKILL_CAP; return `<button class="opt" data-skill="${i}"><b>${esc(o.u.name)}:${esc(k.name)}${full ? `(入れ替え: ${esc(SKILLS[o.u.skills[0]].name)}を外す)` : ""}</b><span>${k.cost}AP — ${esc(k.desc)}</span></button>`; }).join("")}
         ${R.canUpgrade() ? `<button class="opt" data-rup="1"><b>スキルを強化</b><span>候補3つから1つ</span></button>` : ""}
-        <button class="opt" data-skill="-1"><b>見送る</b><span>+30cr</span></button></div>`
+        <button class="opt" data-skill="-1"><b>見送る</b><span>銀片+30</span></button></div>`
         : `<div><button class="btn main" id="nextbtn">次へ</button></div>`}
       ${partyMini()}`;
   } else if (R.phase === "trader") {
     const g = R.shop.goods;
-    v.innerHTML = `<h2>トレーダー: ${esc(R.shop.who)}</h2><p class="lead">${esc(TRADERS[R.shop.who])}。所持 ${R.rub}cr。</p>
+    v.innerHTML = `<h2>行商人・${esc(TRADER_NAME[R.shop.who])}</h2><p class="lead">${esc(TRADERS[R.shop.who])}。所持 銀片${R.rub}。</p>
       <div class="opts">${g.map((x, i) => {
         let t, d;
         if (x.kind === "item") { t = ITEMS[x.item].name; d = ITEMS[x.item].desc; }
@@ -393,7 +393,7 @@ function renderRun() {
         if (x.kind === "relic") { t = "レリック: " + RELICS[x.relic].name; d = RELICS[x.relic].desc; }
         const full = x.kind === "item" && R.items.length >= 5;
         return `<button class="opt" data-buy="${i}" ${x.sold || R.rub < x.price || full || (x.kind === "upgrade" && !R.canUpgrade()) ? "disabled" : ""}>
-          <b>${esc(t)}</b><span>${esc(d)}</span><span class="price">${x.sold ? "売り切れ" : x.price + "cr"}${full ? "(所持品がいっぱい)" : ""}</span></button>`;
+          <b>${esc(t)}</b><span>${esc(d)}</span><span class="price">${x.sold ? "売り切れ" : x.price + "銀片"}${full ? "(所持品がいっぱい)" : ""}</span></button>`;
       }).join("")}</div>
       ${upPick === "trader" ? `<p class="lead"><b>強化するスキルを選ぶ</b></p>${upgradeList("upt")}` : ""}
       <div><button class="btn main" id="nextbtn">店を出る</button></div>${partyMini()}`;
@@ -415,7 +415,7 @@ function renderRun() {
   } else if (R.phase === "over" || R.phase === "clear") {
     const win = R.phase === "clear";
     v.innerHTML = `<h2>${!win ? "全滅" : R.clearType === "true" ? "真のクリア" : "脱出成功"}</h2>
-      <p class="lead">${!win ? `ステージ${R.stage}で倒れた。` : R.clearType === "true" ? "Exodus Portから脱出した。" : `全3ステージを突破した(通常クリア)。${(R.frags || 0) < FRAG_NEED ? `通行証の断片 ${R.frags || 0}/${FRAG_NEED}。3つ揃えると隠しステージに進める。` : ""}`} ボス${R.stats.bosses || 0}体 / 戦闘${R.stats.battles}回(強敵${R.stats.elites}) / 習得スキル${R.stats.skillsGot} / 強化${R.stats.upgrades} / 残り${R.rub}cr</p>
+      <p class="lead">${!win ? `${LAYER[R.stage]}で倒れた。` : "頂にたどり着いた。"} ボス${R.stats.bosses || 0}体 / 戦闘${R.stats.battles}回(強敵${R.stats.elites}) / 習得スキル${R.stats.skillsGot} / 強化${R.stats.upgrades} / 残り${R.rub}cr</p>
       <div><button class="btn main" id="newrun">新しい連戦</button></div>${partyMini()}${jr}`;
   }
 }
@@ -477,7 +477,7 @@ function nextTurn() {
 }
 const reserved = () => [...sel.values()].reduce((s, a) => s + B.cost(a), 0);
 const itemsLeft = () => { const left = [...B.items]; for (const a of sel.values()) if (a.kind === "item") { const i = left.indexOf(a.item); if (i >= 0) left.splice(i, 1); } return left; };
-const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `${a.target.name} を射撃` : a.kind === "guard" ? "ガード"
+const actText = a => a.kind === "wait" ? "気絶中" : a.kind === "attack" ? `${a.target.name} を攻撃` : a.kind === "guard" ? "ガード"
   : a.kind === "item" ? ITEMS[a.item].name + (a.target ? ` → ${a.target.name}` : "") : skOf(a.actor, a.skill).name + (a.target ? ` → ${a.target.name}` : "");
 
 function render() {
@@ -612,12 +612,12 @@ $("runsimgo").onclick = () => {
   $("runsimgo").disabled = true; $("runsim").textContent = "計算中…";
   setTimeout(() => {
     const r = simulateRun(300, CFG.party);
-    $("runsim").textContent = `${CFG.party.join("・")}:簡易ボット ${(r.clear * 100).toFixed(0)}%(300回)/ 先読みボット 計算中…`;
+    $("runsim").textContent = `${CFG.party.map(k => (PARTY_ALL.find(p => p.key === k) || { name: k }).name).join("・")}:簡易ボット ${(r.clear * 100).toFixed(0)}%(300回)/ 先読みボット 計算中…`;
     // 先読みは重いので1回ずつ進める
     let i = 0, clear = 0; const N = 30;
     const tick = () => {
       const x = simulateRun(1, CFG.party, "先読み", i + 1000); clear += x.clear; i++;
-      $("runsim").textContent = `${CFG.party.join("・")}:クリア率 簡易ボット ${(r.clear * 100).toFixed(0)}%(300回) / 先読みボット ${(clear / i * 100).toFixed(0)}%(${i}/${N}回)`;
+      $("runsim").textContent = `${CFG.party.map(k => (PARTY_ALL.find(p => p.key === k) || { name: k }).name).join("・")}:クリア率 簡易ボット ${(r.clear * 100).toFixed(0)}%(300回) / 先読みボット ${(clear / i * 100).toFixed(0)}%(${i}/${N}回)`;
       if (i < N) setTimeout(tick, 0); else $("runsimgo").disabled = false;
     };
     setTimeout(tick, 0);
