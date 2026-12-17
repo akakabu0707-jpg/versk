@@ -70,13 +70,29 @@ class Run {
     this.seed = seed; this.rrs = (seed ^ 0x9e3779b9) >>> 0;
     this.members = PARTY_ALL.filter(p => partyNames.includes(p.key || p.name)).map((p, i) => makeMember(p, false, i));
     this.items = ["medkit"]; this.rub = 60; this.med = { left: CFG.medStart };
-    this.stage = 1; this.map = this.pick(STAGES[0].maps); this.step = 0; this.journal = [];
+    this.diff = opts.diff || "silver"; this.asc = this.diff === "diamond" ? Math.max(0, Math.min(ASC_MAX, opts.asc || 0)) : 0;
+    this.stage = 1; this.map = this.pick(this.stageMaps(1)); this.step = 0; this.journal = [];
     this.phase = "map"; this.nodes = this.genNodes(); this.offer = null; this.battle = null; this.event = null;
     this.relics = []; this.quest = null;
     this.frags = 0; this.fragStage = false; this.pendingFrag = false; this.clearType = null;
-    this.lockedRelics = opts.lockedRelics || []; this.bossesKilled = []; this.diff = opts.diff || "silver"; this.obsKills = 0;
+    this.lockedRelics = opts.lockedRelics || []; this.bossesKilled = []; this.obsKills = 0;
     this.stats = { battles: 0, elites: 0, skillsGot: 0, upgrades: 0 };
+    if (this.dm().poor) { this.items = []; this.rub = 0; } // 断罪+5
+    if (this.diff === "diamond") { // 断罪の初期ボーナス: レリックを3つから1つ
+      const o = []; for (let k = 0; k < 12 && o.length < 3; k++) { const r = this.rollRelic({ c: 40, u: 42, r: 18 }); if (r && !o.includes(r)) o.push(r); }
+      this.relicOffer = o; this.startOffer = true;
+    }
   }
+  // 難易度の補正。断罪は贖罪を土台に、段(asc)ごとの補正を重ねる
+  dm() {
+    if (this.diff !== "diamond") return diffMods(this.diff);
+    const m = { ...diffMods("gold") };
+    for (let i = 1; i <= (this.asc || 0); i++) { const a = ASC[i].m;
+      for (const k in a) m[k] = typeof a[k] === "number" && /^(asc|heal)/.test(k) ? (m[k] ?? 1) * a[k] : a[k]; }
+    return m;
+  }
+  // その層で出るマップ(=ボス)の候補。only を持つマップは、その難易度のときだけ候補に入る
+  stageMaps(st) { return STAGES[st - 1].maps.filter(k => !MAPS[k].only || MAPS[k].only === this.diff); }
   has(r) { return (this.relics || []).includes(r); }
   relicPool(tiers) { return Object.keys(RELICS).filter(r => !this.relics.includes(r) && !(this.lockedRelics || []).includes(r) && (!tiers || tiers.includes(RELICS[r].tier))); }
   // レア度を引いてから、その格のレリックを1つ(格が空なら別の格へ)。w: {c,u,r} の重み
@@ -91,7 +107,7 @@ class Run {
     if (p.length < 3) for (const r of this.relicPool(["r"])) if (p.length < 3 && !p.includes(r)) p.push(r);
     return p;
   }
-  chooseRelic(i) { if (!this.relicOffer) return; const r = i == null ? null : this.relicOffer[i]; if (r) { this.gainRelic(r); if (this.reward) this.reward.relic = r; } this.relicOffer = null; }
+  chooseRelic(i) { if (!this.relicOffer) return; const r = i == null ? null : this.relicOffer[i]; if (r) { this.gainRelic(r); if (this.reward) this.reward.relic = r; } this.relicOffer = null; this.startOffer = false; }
   gainRelic(r) {
     if (!r || this.has(r)) return;
     this.relics.push(r); this.note(`レリック「${RELICS[r].name}」を入手`);
@@ -112,6 +128,7 @@ class Run {
   genNodes() {
     if (this.step >= this.steps) return [{ type: "boss" }];
     const w = this.step < 2 ? { battle: 5, event: 3, trader: 1 } : { battle: 4, elite: 2, event: 3, trader: 2, rest: 2 };
+    if (this.dm().eliteW) w.elite = (w.elite || 0) + this.dm().eliteW * (this.step < 2 ? 0.5 : 1); // 断罪+1
     const out = [];
     const NN = this.has("compass") ? 4 : 3;
     while (out.length < NN) {
@@ -130,11 +147,11 @@ class Run {
     if (!n) return; // 古い画面のボタンが押された場合
     const sd = this.stageDef;
     if (n.type === "battle") return this.startBattle(this.pick(this.step < 3 ? sd.early : sd.late), "battle");
-    if (n.type === "elite") { const ids = this.pick(sd.elite); return this.startBattle(diffMods(this.diff).eliteExtra && this.stage >= diffMods(this.diff).eliteExtra ? [...ids, this.pick(sd.early)[0]] : ids, "elite"); }
+    if (n.type === "elite") { const ids = this.pick(sd.elite), dm = this.dm(); return this.startBattle(dm.eliteExtra && this.stage >= dm.eliteExtra ? [...ids, this.pick(sd.early)[0]] : ids, "elite"); }
     if (n.type === "boss") return this.startBattle(MAPS[this.map].boss, "boss");
     if (n.type === "trader") return this.openTrader(n.who);
     if (n.type === "event") return this.openEvent();
-    if (n.type === "rest") { for (const u of this.members) { u.hp = Math.min(u.max, Math.max(1, u.hp) + Math.ceil(u.max * (CFG.restHeal + (this.has("ration") ? 0.15 : 0)))); u.fract = false; } this.note("安息地で休んだ"); this.restDone = true; this.phase = "rest"; }
+    if (n.type === "rest") { for (const u of this.members) { u.hp = Math.min(u.max, Math.max(1, u.hp) + Math.ceil(u.max * ((this.dm().rest ?? CFG.restHeal) + (this.has("ration") ? 0.15 : 0)))); u.fract = false; } this.note("安息地で休んだ"); this.restDone = true; this.phase = "rest"; }
   }
   startBattle(ids, kind) {
     const names = { battle: "戦闘", elite: "強敵", boss: "ボス" };
@@ -149,11 +166,19 @@ class Run {
     if (this.has("rig")) this.apCarry = Math.floor(b.ap / 2);
     if (b.result === "lose") { this.phase = "over"; this.note(`${LAYER[this.stage]}の${this.step >= this.steps ? "ボス戦" : (this.step + 1) + "地点目"}で全滅`); return; }
     for (const u of this.members) if (u.hp <= 0) { u.hp = this.has("fieldManual") ? Math.ceil(u.max * 0.25) : 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
-    const ah = this.has("combatDrug") ? 0 : ((this.has("radio") ? 0.3 : CFG.afterHeal) + (this.has("canteen") ? 0.05 : 0)) * (diffMods(this.diff).heal || 1);
+    const ah = this.has("combatDrug") ? 0 : ((this.has("radio") ? 0.3 : CFG.afterHeal) + (this.has("canteen") ? 0.05 : 0)) * (this.dm().heal || 1);
     for (const u of this.members) u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * ah));
     if (kind === "boss") {
       this.stats.bosses = (this.stats.bosses || 0) + 1;
-      this.note(`${MAPS[this.map].bossName}を撃破`); (this.bossesKilled = this.bossesKilled || []).push(this.map);
+      const bk = this.twinMap && this.twinDone && !this.twinNoted ? (this.twinNoted = true, this.twinMap) : this.map;
+      this.note(`${MAPS[bk].bossName}を撃破`); (this.bossesKilled = this.bossesKilled || []).push(bk);
+      if (this.stage >= TRUE_STAGE && this.dm().twinBoss && !this.twinDone) { // 断罪+9: 第四層はボス2連戦
+        this.twinDone = true;
+        const pool = this.stageMaps(this.stage).filter(k => k !== this.map), p3 = this.stageMaps(3).filter(k => !(this.bossesKilled || []).includes(k));
+        const k = this.pick(pool.length ? pool : p3.length ? p3 : this.stageMaps(3));
+        this.twinMap = k; this.note(`${MAPS[k].bossName}が立ちはだかった`);
+        return this.startBattle(MAPS[k].boss, "boss");
+      }
       if (this.stage >= TRUE_STAGE) { this.clearType = "true"; this.phase = "clear"; this.note("頂にたどり着いた"); return; }
       // ステージクリア報酬: クレジット・レリック・スキル(上限なら強化)・回復
       const rub = 150; this.rub += rub;
@@ -190,13 +215,13 @@ class Run {
   // スキル候補3つ。なるべく別々のキャラから
   // 戦闘に渡す難易度補正(ステージごとの配列なら今のステージの値を選ぶ)
   battleDiff() {
-    const m = diffMods(this.diff); if (!m.hp) return null;
+    const m = this.dm(); if (!m.hp) return null;
     const at = v => Array.isArray(v) ? v[Math.min(this.stage, v.length) - 1] : v;
-    return { hp: at(m.hp), atk: at(m.atk), bossHp: at(m.bossHp), bossAtk: at(m.bossAtk) };
+    return { hp: at(m.hp) * (m.ascHp || 1), atk: at(m.atk) * (m.ascAtk || 1), bossHp: at(m.bossHp) * (m.ascBossHp || 1), bossAtk: at(m.bossAtk) * (m.ascAtk || 1), ap1: m.ap1 || 0 };
   }
   // ステージ突破時の回復(難易度で割合が変わる。外科キットで全回復)
   stageHealText() {
-    const full = this.has("surgeon"), rate = full ? 1 : (diffMods(this.diff).stageHeal ?? 0.5);
+    const full = this.has("surgeon"), rate = full ? 1 : (this.dm().stageHeal ?? 0.5);
     for (const u of this.members) { u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * rate)); u.bleed = u.fract = false; }
     return full ? `${RELICS.surgeon.name}: 全員のHPが全回復、状態異常回復` : `全員HP+${Math.round(rate * 100)}%、状態異常回復`;
   }
@@ -270,7 +295,7 @@ class Run {
     this.offer = this.skillOffer(); this.stageAdvance = true; this.phase = "reward";
   }
   next() {
-    if (this.stageAdvance) { this.stageAdvance = false; this.stage++; this.step = 0; this.fragStage = false; this.map = this.pick(this.stageDef.maps); this.note(`${LAYER[this.stage]}: ${MAPS[this.map].name}`); }
+    if (this.stageAdvance) { this.stageAdvance = false; this.stage++; this.step = 0; this.fragStage = false; this.map = this.pick(this.stageMaps(this.stage)); this.note(`${LAYER[this.stage]}: ${MAPS[this.map].name}`); }
     else this.step++;
     this.nodes = this.genNodes(); this.phase = "map"; this.event = null; this.shop = null;
   }
@@ -295,7 +320,7 @@ class Run {
       for (const r of picked) goods.push({ kind: "relic", relic: r, price: PR[RELICS[r].tier] + Math.floor(this.rand() * 3) * 10 });
       goods.push({ kind: "upgrade", price: 80 });
     }
-    const pm = (this.has("wallet") ? 0.75 : 1) * (this.has("contract") ? 1.5 : 1) * (diffMods(this.diff).price || 1);
+    const pm = (this.has("wallet") ? 0.75 : 1) * (this.has("contract") ? 1.5 : 1) * (this.dm().price || 1);
     if (pm !== 1) for (const g of goods) g.price = Math.round(g.price * pm);
     if (this.has("wornPurse")) for (const g of goods) if (g.kind === "item") g.price = Math.round(g.price * 0.7);
     this.shop = { who, goods }; this.phase = "trader";
@@ -432,8 +457,22 @@ const DIFFS = [
   { id: "gold", name: "贖罪", desc: "敵が強くなる(HP+3〜9%・攻撃+2〜6%、ボスも。第一層は控えめで、第三層が最も厳しい)、戦闘後の回復15%→10%、層を越えたときの回復50%→35%、行商人の価格+25%", need: "silver", ready: true,
     // hp/atk/bossHp/bossAtk は配列ならステージごとの値(1〜4)。序盤は控えめ、後半ほど厳しく
     mods: { hp: [1.03, 1.06, 1.09, 1.05], atk: [1.02, 1.04, 1.06, 1.03], bossHp: [1.03, 1.06, 1.09, 1.05], bossAtk: [1.02, 1.04, 1.06, 1.03], heal: 2 / 3, stageHeal: 0.35, price: 1.25 } },
-  { id: "diamond", name: "断罪", desc: "さらに上の段階(準備中)", need: "gold", ready: false, mods: {} },
+  { id: "diamond", name: "断罪", desc: "贖罪と同じ補正に、段ごとの補正が重なる。最初にレリックを3つから1つ選べる。頂にたどり着くと次の段が開く", need: "gold", ready: true, mods: {} },
 ];
+// 断罪の段(+1〜+9)。+N はそれ以下の段の補正もすべて重なる。m は Run.dm() に足す値(ascで始まる数・healは掛け算)
+const ASC = [
+  null,
+  { name: "強敵の地点が増える", m: { eliteW: 2 } },
+  { name: "通常の敵のHP+10%", m: { ascHp: 1.1 } },
+  { name: "安息地の回復50%→35%", m: { rest: 0.35 } },
+  { name: "ボスのHP+10%", m: { ascBossHp: 1.1 } },
+  { name: "出撃時の物資と銀片が0", m: { poor: true } },
+  { name: "戦闘後の回復が半分", m: { heal: 0.5 } },
+  { name: "敵の攻撃+8%", m: { ascAtk: 1.08 } },
+  { name: "各戦闘の1ターン目、AP-2", m: { ap1: -2 } },
+  { name: "第四層でボス2連戦", m: { twinBoss: true } },
+];
+const ASC_MAX = 9;
 const diffMods = id => (DIFFS.find(d => d.id === id) || DIFFS[0]).mods;
 function diffOpen(m, id) { const d = DIFFS.find(x => x.id === id); return !d.need || !!(m.trueBy && m.trueBy[d.need]); }
 function newMeta() { return { v: META_VER, unlocked: [], done: { runs: 0, elites: 0, clears: 0, trueClears: 0 }, maxBossStage: 0, maxFrags: 0, bosses: [], cur: null }; }
@@ -471,7 +510,8 @@ function metaSync(m, run) {
   m.cur.clear = run.phase === "clear" ? 1 : 0; m.cur.trueClear = run.clearType === "true" ? 1 : 0;
   for (const k of run.bossesKilled || []) if (!m.bosses.includes(k)) m.bosses.push(k);
   const bossStage = (run.bossesKilled || []).length ? run.bossesKilled.map(k => STAGES.findIndex(s => s.maps.includes(k)) + 1).reduce((a, b) => Math.max(a, b)) : 0;
-  if (run.clearType === "true") { m.trueBy = m.trueBy || {}; m.trueBy[run.diff || "silver"] = true; }
+  if (run.clearType === "true") { m.trueBy = m.trueBy || {}; m.trueBy[run.diff || "silver"] = true;
+    if (run.diff === "diamond") { m.ascOpen = Math.max(m.ascOpen || 0, Math.min(ASC_MAX, (run.asc || 0) + 1)); m.ascBest = Math.max(m.ascBest ?? -1, run.asc || 0); } }
   if (run.phase === "clear") { m.clearBy = m.clearBy || {}; m.clearBy[run.diff || "silver"] = true; }
   if (run.stage >= 4) m.reached4 = true;
   m.maxBossStage = Math.max(m.maxBossStage, bossStage); m.maxFrags = Math.max(m.maxFrags, run.frags || 0);
@@ -508,7 +548,7 @@ function saveRun(r) {
     offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, off: o.off || null })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, small: r.small || null, upCands: r.upCands ? r.upCands.map(c => ({ u: c.u.id, s: c.s })) : null,
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, asc: r.asc || 0, startOffer: !!r.startOffer, twinDone: !!r.twinDone, twinMap: r.twinMap || null, twinNoted: !!r.twinNoted, small: r.small || null, upCands: r.upCands ? r.upCands.map(c => ({ u: c.u.id, s: c.s })) : null,
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -521,7 +561,7 @@ function loadRun(str) {
   Object.assign(r, { stage: d.stage, map: d.map, stageAdvance: d.stageAdvance, seed: d.seed, rrs: d.rrs, items: d.items, rub: d.rub, step: d.step, journal: d.journal, phase: d.phase, nodes: d.nodes,
     relics: d.relics, quest: d.quest, med: d.med, apCarry: d.apCarry, stats: d.stats, battleKind: d.battleKind, reward: d.reward, restDone: d.restDone, event: d.event,
     frags: d.frags || 0, fragStage: !!d.fragStage, pendingFrag: !!d.pendingFrag, clearType: d.clearType || null,
-    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null, small: d.small || null });
+    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null, asc: d.asc || 0, startOffer: !!d.startOffer, twinDone: !!d.twinDone, twinMap: d.twinMap || null, twinNoted: !!d.twinNoted, small: d.small || null });
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   for (const u of r.members) if (!u.key) { const p = PARTY_ALL.find(q => q.key === u.name); if (p) { u.key = p.key; u.name = p.name; } } // 名前の置き換え前の保存
   const byId = id => r.members.find(u => u.id === id) || null;

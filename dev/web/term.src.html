@@ -312,9 +312,9 @@ function unitEnemy(e) {
 function hud() {
   const h = $("hud");
   tower();
-  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.4.0 試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.5.0 試作・数値は仮</span></div>`; return; }
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
-  const top = `<span class="loc"><span class="lay">${LAYER[R.stage]}${R.diff && R.diff !== "silver" ? `・${dn.name}` : ""}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="gold">${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}　銀片 ${R.rub}</span>`;
+  const top = `<span class="loc"><span class="lay">${LAYER[R.stage]}${R.diff && R.diff !== "silver" ? `・${diffName(R.diff, R.asc)}` : ""}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="gold">${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}　銀片 ${R.rub}</span>`;
   if (screen === "battle" && B) {
     const free = B.ap - sel.reduce((s, a) => s + (a ? B.cost(a) : 0), 0);
     h.innerHTML = `<div class="hl"><span class="loc"><span class="lay">${LAYER[R.stage]}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="apl">AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=u></s>".repeat(Math.max(0, B.ap - free))}${"<s class=o></s>".repeat(Math.max(0, B.apMax() - B.ap))}</span><span class="apn">${free}/${B.apMax()}</span></span></div>
@@ -429,7 +429,7 @@ function title() {
     { label: `実績 ${META.unlocked.length}/${UNLOCKS.length}`, sub: "解放条件と記録", go: () => { showMeta(); } },
     { label: "設定", sub: "画面効果・文字送り・戦闘のテンポ", go: settings },
     { label: "挑む", sub: sv ? "新しく始める(保存中の続きは消える)" : "難易度と三人を選んで登る", cls: sv ? "" : "main", go: difficulty },
-    ...(sv ? [{ label: "続きから", sub: `${(DIFFS.find(d => d.id === sv.diff) || DIFFS[0]).name} / ${sv.members.map(u => u.name).join("・")} / ${LAYER[sv.stage]} ${sv.step >= sv.steps ? "ボス" : `${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
+    ...(sv ? [{ label: "続きから", sub: `${diffName(sv.diff, sv.asc)} / ${sv.members.map(u => u.name).join("・")} / ${LAYER[sv.stage]} ${sv.step >= sv.steps ? "ボス" : `${sv.step + 1}/${sv.steps}`}${sv.phase === "battle" ? "(戦闘中)" : ""}`, cls: "main", go: resume }] : []),
   ]);
 }
 const TEMPO = { 0: "はやい", 1: "ふつう", 2: "ゆっくり" };
@@ -441,7 +441,8 @@ function settings(keep) {
     { label: `戦闘のテンポ: ${TEMPO[PREF.tempo]}`, sub: "攻撃・ガード・デバフを1つずつ見せる間(ま)", go: () => { PREF.tempo = (PREF.tempo + 1) % 3; savePref(); settings(true); } },
   ], keep);
 }
-let diffSel = "silver";
+let diffSel = "silver", ascSel = 0;
+const diffName = (id, asc) => (DIFFS.find(d => d.id === id) || DIFFS[0]).name + (id === "diamond" ? `+${asc || 0}` : "");
 function difficulty() {
   print("難易度", "head");
   menu("難易度を選ぶ", [
@@ -450,14 +451,26 @@ function difficulty() {
       // 表示名は DIFFS.name(巡礼 / 贖罪 / 断罪)
       const open = diffOpen(META, d.id), prev = DIFFS.find(x => x.id === d.need);
       return { label: open ? d.name : `[×] ${d.name}`, sub: !open ? `${prev.name}で頂にたどり着くと解放` : d.ready ? d.desc : "解放済み・中身は準備中",
-        dis: !open || !d.ready, cls: open && d.ready ? "main" : "", go: () => { diffSel = d.id; print(`> ${d.name}`, "sys"); squad(); } };
+        dis: !open || !d.ready, cls: open && d.ready ? "main" : "", go: () => { diffSel = d.id; ascSel = 0; print(`> ${d.name}`, "sys"); if (d.id === "diamond") ascPick(); else squad(); } };
     }),
+  ]);
+}
+// 断罪の段を選ぶ。+N はそれ以下の段の補正もすべて重なる
+function ascPick() {
+  const open = META.ascOpen || 0, best = META.ascBest ?? -1;
+  print(`段を選ぶ。頂にたどり着くと次の段が開く(+${ASC_MAX}まで)。`, "dim");
+  menu("断罪の段", [
+    { label: "戻る", go: difficulty },
+    ...Array.from({ length: ASC_MAX + 1 }, (_, i) => i).reverse().map(i => i > open
+      ? { label: `[×] 断罪+${i}`, sub: `断罪+${i - 1}で頂にたどり着くと解放`, dis: true }
+      : { label: `${i <= best ? "◆" : ""}断罪+${i}`, sub: i === 0 ? "贖罪と同じ補正。最初にレリックを3つから1つ" : `+${ASC[i].name}`, cls: i === open ? "main" : "",
+          go: () => { ascSel = i; print(`> 断罪+${i}`, "sys"); if (i > 0) print(ASC.slice(1, i + 1).map(a => a.name).join("。") + "。", "dim"); squad(); } }),
   ]);
 }
 function squad(keep) {
   if (!keep) print("三人を選ぶ", "head");
   menu(`同行者 ${party.length}/3`, [
-    { label: "戻る", go: difficulty },
+    { label: "戻る", go: () => diffSel === "diamond" ? ascPick() : difficulty() },
     ...PARTY_ALL.map(p => !charOpen(p.key) ? { label: "?", sub: (u => `未解放: ${u.cond}${u.need > 1 ? `(${Math.min(u.val(metaTotals(META)), u.need)}/${u.need})` : ""}`)(unlockOf("char", p.key)), dis: true } : ({ label: p.name, sub: `${p.role}・HP${p.hp}・${p.note}${p.trait ? `・特性「${TRAITS[p.trait].name}」` : ""}`, cls: party.includes(p.key) ? "on" : "", keep: true,
       go: () => { if (party.includes(p.key)) party = party.filter(x => x !== p.key); else if (party.length < 3) { party = PARTY_ALL.map(q => q.key).filter(x => x === p.key || party.includes(x)); print(`${p.name}　${p.look}`, "dim"); } else print("三人まで。先に誰かを外す。", "warn"); squad(true); } })),
     { label: party.length === 3 ? "登る" : `あと${3 - party.length}人`, sub: savedRun() ? "保存中の続きは消える" : "", cls: "main", dis: party.length !== 3, go: startRun },
@@ -484,9 +497,9 @@ function boot() {
 // ---------- 連戦 ----------
 function startRun() {
   try { localStorage.setItem("versk-term-party", JSON.stringify(party)); } catch (e) {}
-  R = new Run((Math.random() * 1e9) | 0, party, { lockedRelics: lockedRelics(META), diff: diffSel });
+  R = new Run((Math.random() * 1e9) | 0, party, { lockedRelics: lockedRelics(META), diff: diffSel, asc: ascSel });
   metaStart(META, R); saveMeta();
-  ageLog(); print(`登攀・${(DIFFS.find(d => d.id === diffSel) || DIFFS[0]).name}`, "head");
+  ageLog(); print(`登攀・${diffName(diffSel, ascSel)}`, "head");
   print(R.members.map(u => u.name).join("・") + " が登り始めた。");
   print("各自スキル1つ。HPと物資は持ち越し。", "dim");
   route();
@@ -506,8 +519,10 @@ function showStatus() {
     for (const s of u.skills) { const k = skOf(u, s); print(`  ${k.name} ${k.cost}AP: ${k.desc}`, "dim"); }
   }
   for (const r of R.relics) print(`◇${relicLabel(r)}: ${RELICS[r].desc}`, "heal");
+  if (R.diff === "diamond" && R.asc > 0) print(`断罪+${R.asc}: ${ASC.slice(1, R.asc + 1).map(a => a.name).join("。")}`, "warn");
 }
 function map() {
+  if (R.startOffer && R.relicOffer && R.relicOffer.length) return startRelic();
   ageLog();
   const boss = R.nodes[0].type === "boss";
   print(boss ? MAPS[R.map].bossName : `${LAYER[R.stage]} ${MAPS[R.map].name} ${R.step + 1}/${R.steps}`, "head");
@@ -520,6 +535,12 @@ function map() {
       return { label, sub, cls: n.type === "elite" || n.type === "boss" ? "warn" : "", go: () => { R.choose(i); print(`> ${label}`, "sys"); route(); } };
     }),
   ]);
+}
+// 断罪の初期ボーナス: 最初にレリックを3つから1つ
+function startRelic() {
+  print("登り口に、誰かの荷が置き去りにされている。一つだけ持っていける。");
+  menu("最初のレリック", [statusOp(), { label: "持っていかない", go: () => { R.chooseRelic(null); persist(); map(); } },
+    ...R.relicOffer.map((r, i) => ({ label: `◇${relicLabel(r)}`, sub: RELICS[r].desc, go: () => { R.chooseRelic(i); print(`◇レリック「${relicLabel(r)}」を手に入れた。${RELICS[r].desc}`, "heal"); persist(); hud(); map(); } }))]);
 }
 // レリック名にレア度を添える(よく出るものは付けない)
 const relicLabel = r => `${RELICS[r].name}${RELICS[r].tier && RELICS[r].tier !== "c" ? `【${TIER_NAME[RELICS[r].tier]}】` : ""}`;
@@ -615,7 +636,7 @@ function end() {
   persist();
   const win = R.phase === "clear";
   print(!win ? `${LAYER[R.stage]}で全滅した。` : "頂にたどり着いた。", win ? "sys" : "warn");
-  print(`${(DIFFS.find(d => d.id === R.diff) || DIFFS[0]).name}・ボス${R.stats.bosses || 0}・戦闘${R.stats.battles}(強敵${R.stats.elites})・習得${R.stats.skillsGot}・強化${R.stats.upgrades}・レリック${R.relics.length}・銀片${R.rub}`, "dim");
+  print(`${diffName(R.diff, R.asc)}・ボス${R.stats.bosses || 0}・戦闘${R.stats.battles}(強敵${R.stats.elites})・習得${R.stats.skillsGot}・強化${R.stats.upgrades}・レリック${R.relics.length}・銀片${R.rub}`, "dim");
   menu("終わり", [{ label: "もう一度登る", cls: "main", go: () => { ageLog(); title(); } }]);
 }
 
@@ -624,6 +645,7 @@ function beginBattle() {
   B = R.battle; screen = "battle"; logIdx = 0; ageLog(); disp.clear(); hudS.top();
   const kind = { battle: "戦闘", elite: "強敵", boss: "ボス戦" }[R.battleKind];
   print(kind, "head");
+  if (R.battleKind === "boss" && R.twinDone && R.twinMap && !R.twinNoted) { print(`${MAPS[R.twinMap].bossName}が立ちはだかった。`, "warn"); print(MAPS[R.twinMap].intro); }
   newTurn();
 }
 const TEMPO_MS = { 0: { line: 110, fx: 330, gap: 160 }, 1: { line: 230, fx: 620, gap: 380 }, 2: { line: 380, fx: 950, gap: 560 } };

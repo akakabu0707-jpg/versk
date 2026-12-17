@@ -118,7 +118,7 @@ class Battle {
       for (const id of enc.ids) { const d = ENEMIES[id], k = d.title || d.name; if (!g.has(k)) g.set(k, { d, n: 0, titled: !!d.title }); g.get(k).n++; }
       for (const [k, x] of g) { this.say(x.n > 1 && !x.titled ? `${k} が${x.n}体現れた。` : `${k} が現れた。`, "appear"); if (x.d.look) this.say("　" + x.d.look, "look"); }
     }
-    this.scoutLeft = 0; this.reveal = false; this.smoke = false;
+    this.scoutLeft = 0; this.reveal = false; this.smoke = false; this.ap1 = (opts.diff && opts.diff.ap1) || 0; // 断罪+8: 1ターン目のAP補正
     this.stats = { wasted: 0, fizzles: 0, guards: 0, guardAp: 0, skills: 0, heavy: 0, bleedDmg: 0, misses: 0, items: 0 };
   }
   rand() {
@@ -142,7 +142,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT", "trapN", "trapV", "confuse", "freezeNext", "bank", "carryAll", "intercept", "interceptBy", "steadfast", "allyActed", "enemyActed", "relayT", "saucerT", "stoneOn", "itemN", "whistleT"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT", "trapN", "trapV", "confuse", "freezeNext", "bank", "carryAll", "intercept", "interceptBy", "steadfast", "allyActed", "enemyActed", "relayT", "saucerT", "stoneOn", "itemN", "whistleT", "ap1"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -184,7 +184,7 @@ class Battle {
 
   startTurn() {
     this.turn++;
-    const before = this.ap + this.apRegen() + this.mod("turnAp", 0, { turn: this.turn }) + (this.apNext || 0);
+    const before = Math.max(0, this.ap + this.apRegen() + this.mod("turnAp", 0, { turn: this.turn }) + (this.apNext || 0) + (this.turn === 1 ? this.ap1 || 0 : 0));
     this.apNext = 0; this.taunt = null;
     this.ap = Math.min(this.apMax(), before) + (this.bank || 0); this.bank = 0; // 取り置き: 上限を超えて持ち越す
     this.carryAll = false; this.intercept = 0; this.interceptBy = null; this.steadfast = false; this.allyActed = 0; this.enemyActed = false;
@@ -586,7 +586,7 @@ function saveBattle(b) {
   const ref = u => u ? u.id : null;
   const o = {
     enemies: b.enemies.map(plainUnit), intents: b.intents.map(a => ({ ...a, actor: ref(a.actor), target: ref(a.target), targets: a.targets ? a.targets.map(ref) : undefined })),
-    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0, itemT: b.itemT || 0, x2: { whistleT: b.whistleT || 0, itemN: b.itemN || 0, stoneOn: !!b.stoneOn, trapN: b.trapN || 0, trapV: b.trapV || 0, confuse: b.confuse || 0, freezeNext: !!b.freezeNext, bank: b.bank || 0 },
+    startHp: [...b.startHp].map(([u, h]) => [u.id, h]), ap: b.ap, turn: b.turn, scoutLeft: b.scoutLeft, reveal: b.reveal, smoke: b.smoke, smokeP: b.smokeP || 0, etrap: b.etrap || 0, itemT: b.itemT || 0, x2: { ap1: b.ap1 || 0, whistleT: b.whistleT || 0, itemN: b.itemN || 0, stoneOn: !!b.stoneOn, trapN: b.trapN || 0, trapV: b.trapV || 0, confuse: b.confuse || 0, freezeNext: !!b.freezeNext, bank: b.bank || 0 },
     apNext: b.apNext || 0, trap: b.trap || 0, taunt: ref(b.taunt),
   };
   for (const k of BATTLE_REFS) o[k] = ref(b[k]);
