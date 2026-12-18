@@ -10,3 +10,7 @@
 
 1ファイル(`index.html`)で完結しており、外部のサーバーやビルドは不要です(書体はGoogle Fontsから読み込みます)。
 登場する名称・組織・地名はすべて架空のものです。
+
+## 書体
+
+[DotGothic16](https://github.com/fontworks-fonts/DotGothic16)(Copyright 2020 The DotGothic16 Project Authors、SIL Open Font License 1.1)を、使う字だけに絞って埋め込んでいます。
