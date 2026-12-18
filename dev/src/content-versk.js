@@ -917,11 +917,11 @@ const ACTIONS = {
   // ---- v2.8 のボスの行動 ----
   sing: {
     act: (b, u, a) => { b.hymn = (b.hymn || 0) + (a.self ? 2 : 1); b.say(`${u.name} が歌う(讃歌${b.hymn})`, "warn"); },
-    show: (b, a) => ({ t: `歌う(讃歌+${a.self ? 2 : 1})`, l: `歌う。讃歌が溜まるほど、リセルの高い声が強くなる(今${b.hymn || 0})`, warn: 1 }),
+    show: (b, a) => ({ t: `歌う(讃歌+${a.self ? 2 : 1})`, l: `歌う(讃歌${b.hymn || 0})`, warn: 1 }),
   },
   highNote: {
     act: (b, u) => { const n = b.hymn || 0; b.hymn = 0; b.say(`${u.name} の高い声!`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) b.hit(u, t, 14 + 6 * n + u.bonus, false); },
-    show: (b, a) => ({ t: `高い声!全体`, l: `高い声が響く!全体に${14 + 6 * (b.hymn || 0)}。聖歌隊員を倒すと弱まる`, warn: 2 }),
+    show: (b, a) => ({ t: `高い声!全体`, l: `高い声が響く!全体に${14 + 6 * (b.hymn || 0)}`, warn: 2 }),
   },
   swingFar: {
     pri: () => 2,
@@ -930,17 +930,17 @@ const ACTIONS = {
   },
   noose: {
     act: (b, u, a) => { if (a.target.hp > 0 && !a.target.guard) { a.target.lockNext = true; b.say(`${u.name} の縄が ${a.target.name} に絡んだ(次はスキル不可)`, "warn"); b.deb(a.target.id); } else b.say(`${u.name} の縄は払われた`, "miss"); },
-    show: (b, a) => ({ t: `縄→${a.target.name}`, l: `${a.target.name}に縄を投げる。次のターン、スキルが使えない。ガードで払える`, warn: 1 }),
+    show: (b, a) => ({ t: `縄→${a.target.name}`, l: `${a.target.name}に縄を投げる。次のターン、スキルが使えない`, warn: 1 }),
     threat: (b, a, u) => a.target === u,
   },
   kick: {
     act: (b, u, a) => { if (a.target.hp <= 0) { b.say(`${u.name} の蹴りは空を切った`, "miss"); return; } b.say(`${u.name} が揺れ戻って蹴った!`, "warn"); b.hit(u, a.target, Math.round((u.atk + u.bonus) * 2), true); },
-    show: (b, a) => ({ t: `蹴り→${a.target.name}(隙)`, l: `揺れ戻って${a.target.name}を蹴る(${Math.round(a.actor.atk * 2)})。近づくので被ダメ+25%`, warn: 1 }),
+    show: (b, a) => ({ t: `蹴り→${a.target.name}(隙)`, l: `揺れ戻って${a.target.name}を蹴る(${Math.round(a.actor.atk * 2)})。このターン被ダメ+25%`, warn: 1 }),
     threat: (b, a, u) => a.target === u,
   },
   ropeSnap: {
     act: (b, u) => { u.bonus += 10; u.exposed = true; b.say(`縄が切れ、${u.name} が落ちてきた(攻撃+10)`, "warn"); b.fx({ k: "shake" }); },
-    show: () => ({ t: "縄が切れる", l: "縄が切れる。落ちてからは、毎ターン二連撃。隙だらけ(被ダメ+25%)", warn: 2 }),
+    show: () => ({ t: "縄が切れる", l: "縄が切れる", warn: 2 }),
   },
   copy: {
     act: (b, u, a) => { if (a.target.hp > 0) { const hh = Math.min(30, a.target.max - a.target.hp); a.target.hp += hh; b.say(`${u.name} が頁を写した(${a.target.name} HP+${hh})`, "warn"); b.fx({ k: "heal", id: a.target.id, hp: a.target.hp }); } },
@@ -957,11 +957,11 @@ const ACTIONS = {
   },
   burnAll: {
     act: (b, u) => { b.say(`${u.name} が書庫に火を放った!`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) { const v = b.hit(u, t, 40 + u.bonus, false); if (v && v.hp > 0) b.inflict(v, "bleed"); } },
-    show: () => ({ t: "書庫を焼く!全体", l: "書庫に火が放たれる!全体に40+出血。ガードで半減", warn: 2 }),
+    show: () => ({ t: "書庫を焼く!全体", l: "書庫に火が放たれる!全体に40+出血", warn: 2 }),
   },
   atone: {
     act: (b, u) => { const n = u.sins || 0; u.sins = 0; b.say(`${u.name} の贖い!(罪${n})`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) b.hit(u, t, 12 + 5 * Math.min(n, 30) + u.bonus, false); },
-    show: (b, a) => ({ t: `贖い!全体(罪${a.actor.sins || 0})`, l: `罪の数だけ重い贖い。全体に${12 + 5 * Math.min(a.actor.sins || 0, 30)}。スキルを使うと罪が溜まる`, warn: 2 }),
+    show: (b, a) => ({ t: `贖い!全体(罪${a.actor.sins || 0})`, l: `贖い。全体に${12 + 5 * Math.min(a.actor.sins || 0, 30)}`, warn: 2 }),
   },
   devour: {
     act: (b, u, a) => { if (a.target.hp <= 0) { b.say(`${u.name} は空を噛んだ`, "miss"); return; } b.say(`${u.name} が噛みついた!`, "warn"); const h0 = a.target.hp; b.hit(u, a.target, u.atk + u.bonus, true); const d = Math.max(0, h0 - a.target.hp), hh = Math.min(d, u.max - u.hp); if (hh > 0) { u.hp += hh; b.say(`${u.name} が血を啜った(HP+${hh})`, "warn"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } },
@@ -972,11 +972,11 @@ const ACTIONS = {
     pri: () => 2,
     act: (b, u) => { let n = 0; for (const x of b.alive(b.foes(u))) { if ((x.buff && x.buff > 1) || x.buffNext) { n++; x.buff = 0; x.buffNext = 0; } if (x.cut > 0 || x.cutNext) { n++; x.cut = 0; x.cutNext = 0; } }
       if (n) { u.bonus += 3 * n; b.say(`${u.name} が強化と守りを奪った(攻撃+${3 * n})`, "warn"); } else b.say(`${u.name} は奪うものがなかった`, "miss"); },
-    show: () => ({ t: "簒奪(強化を奪う)", l: "先に動く。味方の与ダメ強化と被ダメ減を消し、1つにつき攻撃+3", warn: 2 }),
+    show: () => ({ t: "簒奪(強化を奪う)", l: "先に動く。味方の与ダメ強化と被ダメ減を奪う", warn: 2 }),
   },
   kneel: {
     act: (b, u) => b.say(`${u.name} が膝をついている`),
-    show: () => ({ t: "膝をつく(被ダメ+25%)", l: "叩いた反動で膝をついている。攻撃してこない。隙だらけ", warn: 0 }),
+    show: () => ({ t: "膝をつく(被ダメ+25%)", l: "膝をついている。攻撃してこない。このターン被ダメ+25%", warn: 0 }),
   },
   stomp: {
     act: (b, u, a) => { if (a.target.hp <= 0) { b.say(`${u.name} の足は段を踏んだ`, "miss"); return; } b.say(`${u.name} が踏みしめた!`, "warn"); const v = b.hit(u, a.target, Math.round((u.atk + u.bonus) * 1.5), true); if (v && v.hp > 0 && b.rand() < 0.4) b.inflict(v, "fract"); },
@@ -989,7 +989,7 @@ const ACTIONS = {
   },
   stairSmash: {
     act: (b, u) => { b.say(`${u.name} が天梯を叩いた!`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) b.hit(u, t, 54 + u.bonus, false); b.apNext = (b.apNext || 0) - 2; b.say("段が揺れる(次のターンAP-2)", "warn"); },
-    show: () => ({ t: "天梯を叩く!全体", l: "天梯を叩く!全体に54、次のターンAP-2。ガードで半減", warn: 2 }),
+    show: () => ({ t: "天梯を叩く!全体", l: "天梯を叩く!全体に54、次のターンAP-2", warn: 2 }),
   },
   twinGuard: {
     pri: () => 2,
@@ -997,16 +997,16 @@ const ACTIONS = {
     show: (b, a) => ({ t: `${a.target.name}を守る`, l: `先に動く。このターン、${a.target.name}の被ダメ半減`, warn: 0 }),
   },
   callName: {
-    act: (b, u, a) => b.say(`${u.name} が名を呼んでいる(あと${a.n})`, "warn"),
-    show: (b, a) => ({ t: `名を呼ぶ(あと${a.n})`, l: `倒れた片割れの名を呼んでいる。あと${a.n}ターンで呼び戻す`, warn: 1 }),
+    act: (b, u, a) => b.say(`${u.name} が名を呼んでいる`, "warn"),
+    show: (b, a) => ({ t: "名を呼ぶ", l: "倒れた片割れの名を呼んでいる", warn: 1 }),
   },
   inherit: {
     act: (b, u, a) => { const v = a.target; if (!v || v.hp > 0) return; v.hp = Math.round(v.max * 0.4); v.revived = true; v.escaped = false; b.say(`${v.name} が呼び戻された(HP${v.hp})`, "warn"); b.fx({ k: "heal", id: v.id, hp: v.hp }); },
-    show: (b, a) => ({ t: `呼び戻す→${a.target.name}`, l: `${a.target.name}をHP4割で呼び戻す(一度だけ)。先に倒せば止められる`, warn: 2 }),
+    show: (b, a) => ({ t: `呼び戻す→${a.target.name}`, l: `${a.target.name}をHP4割で呼び戻す`, warn: 2 }),
   },
   callCrows: {
     act: (b, u) => { for (let k = 0; k < 2 && b.alive(b.enemies).filter(x => x.ai === "crow").length < 3; k++) spawnE(b, "crow", "啄み鳥" + "一二三四五六七八"[b.enemies.filter(x => x.ai === "crow").length % 8]); b.say(`${u.name} が鳥を呼んだ`, "warn"); },
-    show: () => ({ t: "鳥を呼ぶ", l: "啄み鳥を2羽呼ぶ(3羽まで)", warn: 1 }),
+    show: () => ({ t: "鳥を呼ぶ", l: "啄み鳥を2羽呼ぶ", warn: 1 }),
   },
   peck: {
     act: (b, u, a) => { if (a.target.hp <= 0) { b.say(`${u.name} は獲物を見失った`, "miss"); return; } const v = b.hit(u, a.target, u.atk + u.bonus, true); if (v && v.hp > 0 && b.rand() < 0.3) b.inflict(v, "bleed"); },
@@ -1017,7 +1017,7 @@ const ACTIONS = {
     act: (b, u, a) => { const t = a.target; if (!t || t.hp <= 0) { b.say(`${u.name} は空を見上げた`, "miss"); return; }
       if (!t.guard && t.hp <= t.max * 0.25) { b.say(`${u.name} の鳥葬!${t.name} は鳥に運ばれた`, "warn"); b.fx({ k: "shake" }); b.hit(u, t, t.hp + 999, true, false, true, { noArmor: true }); return; }
       b.say(`${u.name} の鳥葬!`, "warn"); b.hit(u, t, Math.round((u.atk + u.bonus) * 1.4), true); },
-    show: (b, a) => ({ t: `鳥葬→${a.target.name}`, l: `${a.target.name}を鳥葬にする。HPが25%以下なら倒れる。ガードで防げる`, warn: 2 }),
+    show: (b, a) => ({ t: `鳥葬→${a.target.name}`, l: `${a.target.name}を鳥葬にする。HPが25%以下なら倒れる`, warn: 2 }),
     threat: (b, a, u) => a.target === u,
   },
   shoot: {
@@ -1039,7 +1039,7 @@ const ACTIONS = {
   flee: {
     pri: () => -1, // 逃走は全員の行動が終わってから
     act: (b, u) => { u.hp = 0; u.escaped = true; b.stats.escaped = (b.stats.escaped || 0) + 1; b.say(`${u.name} は逃げ出した(戦利品が減る)`, "miss"); b.fx({ k: "down", id: u.id, hp: 0 }); },
-    show: () => ({ t: "逃走(被ダメ半減)", l: `逃げようとしている。攻撃はしてこないが、物陰を伝うので被ダメージ半減。ターンの最後までに倒さないと逃げられ、報酬-${FLEE_PENALTY}銀片`, warn: 1 }),
+    show: () => ({ t: "逃走(被ダメ半減)", l: `逃げようとしている。攻撃はしてこない。このターン被ダメ半減。逃げられると報酬-${FLEE_PENALTY}銀片`, warn: 1 }),
   },
   cover: {
     pri: (b, a) => a.actor.side === "enemy" ? 2 : undefined,
@@ -1060,7 +1060,7 @@ const ACTIONS = {
   },
   aim: {
     act: (b, u, a) => { u.aimT = a.target; u.aimDmg = 0; b.say(`${u.name} は弓を引き絞っている…`, "warn"); },
-    show: (b, a) => ({ t: b.reveal ? `狙い→${a.target.name}` : "狙い中(相手不明)", l: `弓を引き絞っている。次のターンに射る(${b.reveal ? "狙いは" + a.target.name : "狙いは不明"})。${a.actor.breakAt || 15}ダメージで狙いが外れる`, warn: 1 }),
+    show: (b, a) => ({ t: b.reveal ? `狙い→${a.target.name}` : "狙い中(相手不明)", l: `弓を引き絞っている。次のターンに射る(${b.reveal ? "狙いは" + a.target.name : "狙いは不明"})`, warn: 1 }),
   },
   snipe: {
     act: (b, u) => {
@@ -1111,11 +1111,11 @@ const ACTIONS = {
       b.say(`${u.name} の大弩!${jam ? "(足止めで乱れた)" : ""}`, "warn"); b.fx({ k: "shake" });
       for (const t of b.alive(b.foes(u))) b.hit(u, t, Math.round((u.mg + u.bonus) * (jam ? 0.5 : 1)), false);
     },
-    show: (b, a) => ({ t: "大弩!全体", l: `据えた大弩で全体に${a.actor.mg}。足止め・体当たり・目潰しで半減できる`, warn: 2 }),
+    show: (b, a) => ({ t: "大弩!全体", l: `据えた大弩で全体に${a.actor.mg}`, warn: 2 }),
   },
   baton_prep: {
     act: (b, u) => b.say(`${u.name} が箒を構えた`, "warn"),
-    show: (b, a) => ({ t: `箒→${a.target.name}`, l: `箒を構えて${a.target.name}に迫る。次のターン、${a.actor.baton}ダメージ+気絶(ガードで気絶を防げる)`, warn: 1 }),
+    show: (b, a) => ({ t: `箒→${a.target.name}`, l: `箒を構えて${a.target.name}に迫る。次のターン、${a.actor.baton}ダメージ+気絶`, warn: 1 }),
   },
   baton: {
     act: (b, u, a) => {
@@ -1124,12 +1124,12 @@ const ACTIONS = {
       const v = b.hit(u, a.target, u.baton + u.bonus, true);
       if (v && v.side === "ally" && v.hp > 0 && !v.guard) { v.stunNext = true; b.say(`${v.name} は気絶した(次は動けない)`, "warn"); b.deb(v.id); }
     },
-    show: (b, a) => ({ t: `箒!→${a.target.name}`, l: `箒が${a.target.name}を打つ!${a.actor.baton}+気絶(ガードで防げる)`, warn: 2 }),
+    show: (b, a) => ({ t: `箒!→${a.target.name}`, l: `箒が${a.target.name}を打つ!${a.actor.baton}+気絶`, warn: 2 }),
     threat: (b, a, u) => a.target === u,
   },
   rush: {
     act: (b, u, a) => b.say(`${u.name} が ${a.target.name} へ突進!`, "warn"),
-    show: (b, a) => ({ t: `突進→${a.target.name}`, l: `${a.target.name}に向かって突進してくる。次のターンに槌。突進中は隙だらけ(被ダメ+25%)`, warn: 1 }),
+    show: (b, a) => ({ t: `突進→${a.target.name}`, l: `${a.target.name}に向かって突進してくる。次のターンに槌。このターン被ダメ+25%`, warn: 1 }),
   },
   hammer: {
     act: (b, u, a) => {
@@ -1137,7 +1137,7 @@ const ACTIONS = {
       b.say(`${u.name} の槌!`, "warn"); b.fx({ k: "shake" });
       const v = b.hit(u, a.target, u.hammer + u.bonus, true); if (v && b.rand() < 0.5) b.inflict(v, "fract");
     },
-    show: (b, a) => ({ t: `槌!→${a.target.name}`, l: `槌が${a.target.name}に振り下ろされる!${a.actor.hammer}${a.rage ? "(激昂して毎ターン振り回す)" : ""}`, warn: 2 }),
+    show: (b, a) => ({ t: `槌!→${a.target.name}`, l: `槌が${a.target.name}に振り下ろされる!${a.actor.hammer}`, warn: 2 }),
     threat: (b, a, u) => a.target === u,
   },
   lmg: {
@@ -1145,7 +1145,7 @@ const ACTIONS = {
       b.say(`${u.name} の薙ぎ撃ち!`, "warn");
       for (const t of a.targets) if (t.hp > 0) { const v = b.hit(u, t, (18 + u.bonus) * (a.boost || 1), true); if (v && v.side === "ally" && !v.guard && v.hp > 0) { v.supNext = true; b.say(`${v.name} は足止めされた`, "warn"); b.deb(v.id); } }
     },
-    show: (b, a) => ({ t: `薙ぎ撃ち${a.boost > 1 ? "×2" : ""}→${a.targets.map(t => t.name).join("・")}`, l: `連弩で${a.targets.map(t => t.name).join("・")}を薙ぎ撃つ。当たると次のターンの行動が最後に回る(ガードで防げる)`, warn: 1 }),
+    show: (b, a) => ({ t: `薙ぎ撃ち${a.boost > 1 ? "×2" : ""}→${a.targets.map(t => t.name).join("・")}`, l: `連弩で${a.targets.map(t => t.name).join("・")}を薙ぎ撃つ。当たると次のターンの行動が最後に回る`, warn: 1 }),
     threat: (b, a, u) => a.targets.includes(u),
   },
   order: {
@@ -1171,7 +1171,7 @@ const ACTIONS = {
       const v = b.hit(u, a.target, u.atk + u.bonus, true);
       if (v) { b.apNext = (b.apNext || 0) - 2; u.stole = true; b.say(`${u.name} が懐を探った(次ターンAP-2)`, "warn"); }
     },
-    show: (b, a) => ({ t: `かすめ取り→${a.target.name}`, l: `${a.target.name}の懐を狙っている。当たると次のターンのAP-2。盗んだら逃げる`, warn: 1 }),
+    show: (b, a) => ({ t: `かすめ取り→${a.target.name}`, l: `${a.target.name}の懐を狙っている。当たると次のターンのAP-2`, warn: 1 }),
     threat: (b, a, u) => a.target === u,
   },
   mend: {
@@ -1202,7 +1202,7 @@ const ACTIONS = {
       b.enemies.push({ ...d, id, side: "enemy", max: d.hp, bonus: 0, cycle: 0, mark: 0, markV: 0, armorMax: 0, name: "巡礼者(呼)" });
       b.say(`${u.name} の鐘で、巡礼者が来た`, "warn");
     },
-    show: () => ({ t: "仲間を呼ぶ", l: "このターンの行動で仲間(巡礼者)を1体呼ぶ。行動する前に倒せば呼ばれない", warn: 1 }),
+    show: () => ({ t: "仲間を呼ぶ", l: "仲間(巡礼者)を1体呼ぶ", warn: 1 }),
   },
   bodyblock: {
     pri: (b, a) => a.actor.side === "enemy" ? 2 : undefined,
@@ -1223,7 +1223,7 @@ const ACTIONS = {
   },
   arm: {
     act: (b, u, a) => b.say(`${u.name} が壺を抱えて走り出した`, "warn"),
-    show: (b, a) => ({ t: `自爆準備→${a.target.name}`, l: `次のターンに${a.target.name}めがけて自爆する(${a.actor.boom}ダメージ+周りにも)。先に倒せば止められる`, warn: 2 }),
+    show: (b, a) => ({ t: `自爆準備→${a.target.name}`, l: `次のターンに${a.target.name}めがけて自爆する(${a.actor.boom}ダメージ+周りにも)`, warn: 2 }),
   },
   boom: {
     act: (b, u, a) => {
@@ -1263,7 +1263,7 @@ const ACTIONS = {
       b.say(`${u.name} の貫く一撃!`, "warn");
       b.hit(u, a.target, Math.round((u.atk + u.bonus) * 1.2), true, false, true);
     },
-    show: (b, a) => ({ t: `貫く一撃→${a.target.name}`, l: `${a.target.name}を貫く一撃で狙う。庇う・大盾・名乗りでは守れない(ガードは効く)`, warn: 1 }),
+    show: (b, a) => ({ t: `貫く一撃→${a.target.name}`, l: `${a.target.name}を貫く一撃で狙う。庇う・大盾・名乗りを貫く`, warn: 1 }),
     threat: (b, a, u) => a.target === u,
   },
   breach: {

@@ -26,10 +26,10 @@ const MAPS = {
   northwoods:       { name: "霧の森", mark: "霧", boss: ["mirash", "escort", "escort"], bossName: "霧の花嫁イェナ", intro: "霧の奥で、白いものが揺れている。" },
   plant7:     { name: "古い鋳造所", mark: "炉", boss: ["hammerhead"], bossName: "鐘鋳りドルヴ", intro: "炉の奥で、槌を打つ音が続いている。" },
   ringmall: { name: "環の回廊", mark: "環", boss: ["rex"], bossName: "十二番目の歩哨", intro: "回廊の先から、重い足音が近づいてくる。" },
-  northcape:   { name: "風鳴りの岬", mark: "岬", boss: ["rook", "mortar", "kestrel"], bossName: "三人の弔い人", intro: "風の中に、三つの喪服が立っている。1人倒すと、残りが激昂する。" },
+  northcape:   { name: "風鳴りの岬", mark: "岬", boss: ["rook", "mortar", "kestrel"], bossName: "三人の弔い人", intro: "風の中に、三つの喪服が立っている。" },
   oldbase:     { name: "見張り砦", mark: "砦", boss: ["grom", "gguard", "gguard", "gguard"], bossName: "最後の隊長", intro: "砦の中庭で、誰かが名を読み上げている。" },
-  exodus:     { only: ["silver"], name: "玉座の前庭", mark: "座", boss: ["vorne", "shieldman", "gunner"], bossName: "頂のアウレル", intro: "玉座の前で、白い髪の男が待っている。部下が倒れると、本人が前に出てくる。" },
-  lakeside:   { name: "白い湖の療養院", mark: "湖", boss: ["ven", "escort", "escort"], bossName: "院長モルガ", intro: "療養院の廊下に、薬の匂いが満ちている。手下を治療しながら戦う。" },
+  exodus:     { only: ["silver"], name: "玉座の前庭", mark: "座", boss: ["vorne", "shieldman", "gunner"], bossName: "頂のアウレル", intro: "玉座の前で、白い髪の男が待っている。" },
+  lakeside:   { name: "白い湖の療養院", mark: "湖", boss: ["ven", "escort", "escort"], bossName: "院長モルガ", intro: "療養院の廊下に、薬の匂いが満ちている。" },
 };
 // v2.8: 断罪だけの4体目(各層)と、第四層のボス候補(巡礼=アウレル、贖罪=罪食い、断罪=5体から抽選)
 Object.assign(MAPS, {
