@@ -56,7 +56,10 @@ function skillInfo(id, upgraded) {
 }
 const skLv = (u, id) => (u.up || []).filter(x => x === id).length;
 const skOf = (u, id) => { const o = skillInfo(id, skLv(u, id)); // 異国の書: 他ロールのスキルのAP-1(最低1)
-  if (u.foreign && u.pool && !u.pool.includes(id) && o.cost > 1) o.cost--; return o; };
+  if (u.foreign && u.pool && !u.pool.includes(id) && o.cost > 1) o.cost--;
+  if (u.vcost && u.vcost[id] && o.cost > 1) o.cost = Math.max(1, o.cost - u.vcost[id]); // 遺物: AP-1
+  if (u.vpow && u.vpow[id] && o.val != null) { o.val = Math.round(o.val * (1 + u.vpow[id] / 100)); o.desc = SKILLS[id].d(o.val); } // 遺物: 威力
+  return o; };
 // キャラ固有の特性(content の TRAITS)。PARTY_ALL の trait で指定
 const traitOf = u => u && u.trait && typeof TRAITS !== "undefined" ? TRAITS[u.trait] : null;
 
@@ -142,7 +145,7 @@ class Battle {
     for (const x of c.enemies) for (const k of ENEMY_REFS) if (x[k]) x[k] = m.get(x[k]) || null;
     for (const k of BATTLE_REFS) c[k] = this[k] ? m.get(this[k]) : null;
     c.intents = this.intents.map(a => ({ ...a, actor: m.get(a.actor), target: a.target ? m.get(a.target) : a.target, targets: a.targets ? a.targets.map(t => m.get(t)) : a.targets }));
-    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT", "trapN", "trapV", "confuse", "freezeNext", "bank", "carryAll", "intercept", "interceptBy", "steadfast", "allyActed", "enemyActed", "relayT", "saucerT", "stoneOn", "itemN", "whistleT", "ap1", "vest"]) c[k] = this[k];
+    for (const k of ["ap", "turn", "scoutLeft", "reveal", "smoke", "smokeP", "apNext", "trap", "etrap", "itemT", "trapN", "trapV", "confuse", "freezeNext", "bank", "carryAll", "intercept", "interceptBy", "steadfast", "allyActed", "enemyActed", "relayT", "saucerT", "stoneOn", "itemN", "whistleT", "ap1", "vest", "vestStand", "killApT"]) c[k] = this[k];
     c.taunt = this.taunt ? m.get(this.taunt) : null;
     c.med = { left: this.med.left };
     c.startHp = new Map(this.party.map((u, i) => [c.party[i], this.startHp.get(u)]));
@@ -241,6 +244,7 @@ class Battle {
     const r = this.on("priority", a); if (r !== undefined) return r;
     if (!CFG.defenseFirst) return 0;
     if (a.kind === "guard") return 2;
+    if (a.kind === "skill" && this.vest && this.vest.sk && this.vest.sk.pri[a.skill]) return 1; // 遺物: 先制になる
     if (a.kind === "skill" && SKILLS[a.skill].pri) return SKILLS[a.skill].pri; // 1=先に動く / -1=最後に動く
     return 0;
   }
@@ -399,6 +403,9 @@ class Battle {
     if (victim.hp <= 0 && victim.side === "ally" && !victim.lsUsed && traitOf(victim) && traitOf(victim).self && traitOf(victim).self.lethal) {
       victim.lsUsed = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(${traitOf(victim).name})`, "heal"); this.fx({ k: "heal", id: victim.id, hp: 1 }); // 1戦闘に1回
     }
+    if (victim.hp <= 0 && victim.side === "ally" && this.vest && this.vest.lastStand && !this.vestStand) { // 遺物(極): 各戦闘で一度だけ
+      this.vestStand = true; victim.hp = 1; this.say(`${victim.name} は踏みとどまった(遺物)`, "heal"); this.fx({ k: "heal", id: victim.id, hp: 1 });
+    }
     // 照準(aimT)を構えているユニットは、breakAt 以上のダメージで照準が外れる
     if (victim.aimT && victim.ai === "sniper") { victim.aimDmg = (victim.aimDmg || 0) + d; if (victim.aimDmg >= this.mod("breakAt", victim.breakAt || 15)) { victim.aimT = null; victim.aimDmg = 0; note += "(狙いが外れた)"; } }
     { const main = `${src.name} → ${victim.name} ${d}`, cls = victim.side === "ally" ? "hurt" : "deal"; // 1行は全角21文字まで。収まらない注記は次の行へ
@@ -451,7 +458,7 @@ class Battle {
         u.guard = true; this.stats.guards++; this.say(`${u.name} はガードを固めた`); this.fx({ k: "guard", id: u.id }); this.on("afterGuard", u); return;
       case "attack":
         if (a.target.hp <= 0) { this.stats.fizzles++; this.say(`${u.name} の攻撃は空振り`, "miss"); return; }
-        this.hit(u, a.target, this.mod("basicAtk", u.atk), true, true); return;
+        { const n = this.mod("basicHits", 1); for (let i = 0; i < n && a.target.hp > 0; i++) this.hit(u, a.target, this.mod("basicAtk", u.atk), true, true); } return;
       case "item": {
         const it = ITEMS[a.item], idx = this.items.indexOf(a.item);
         if (a.target && a.target.hp <= 0) { this.stats.fizzles++; this.say(`${u.name} の${it.name}は不発(対象不在)。消費しない`, "miss"); return; }

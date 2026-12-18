@@ -86,15 +86,24 @@ class Run {
   }
   // 遺物を持って出る: 出撃時に効くものはここで、戦闘と道中のものは this.vest(合計値)で
   applyVest(vo) {
-    this.vestObj = vo; const v = this.vest = vestSum(vo);
+    vestFixOne(vo); this.vestObj = vo; const v = this.vest = vestSum(vo);
     if (v.silver) this.rub += v.silver;
     for (let i = 0; i < (v.item || 0); i++) this.items.push(this.pick(Object.keys(ITEMS)));
     for (const u of this.members) {
-      const hp = (v.maxHp || 0) + (u.cls === "tank" ? v.tankHp || 0 : 0); u.max += hp; u.hp += hp;
-      if (u.cls === "recon" && v.reconSpd) u.spd += v.reconSpd;
+      const c = v.ch[u.key] || {};
+      const hp = (v.maxHp || 0) + (u.cls === "tank" ? v.tankHp || 0 : 0) + (c.hp || 0); u.max += hp; u.hp += hp;
+      u.spd += (u.cls === "recon" ? v.reconSpd || 0 : 0) + (c.spd || 0);
+      if (v.capPlus) u.capPlus = 1;
+      if ((c.up || v.allUp) && u.skills[0]) u.up.push(u.skills[0]);
+      u.vpow = v.sk.pow; u.vcost = v.sk.cost;
     }
-    for (let i = 0; i < (v.learn || 0); i++) { const u = this.pick(this.members), c = u.pool.filter(s => !u.skills.includes(s)); if (c.length && u.skills.length < SKILL_CAP) { const k = this.pick(c); u.skills.push(k); this.note(`遺物: ${u.name}が${SKILLS[k].name}を覚えていた`); } }
+    for (const id in v.sk.learn) { // 覚えられるキャラを優先。いなければ枠の空いている誰か
+      if (this.members.some(u => u.skills.includes(id))) continue;
+      const u = this.members.find(u => u.pool.includes(id) && u.skills.length < capOf(u)) || this.members.find(u => u.skills.length < capOf(u));
+      if (u) { u.skills.push(id); this.note(`遺物: ${u.name}が${SKILLS[id].name}を覚えていた`); } }
+    for (let i = 0; i < (v.learn || 0); i++) { const u = this.pick(this.members), c = u.pool.filter(s => !u.skills.includes(s)); if (c.length && u.skills.length < capOf(u)) { const k = this.pick(c); u.skills.push(k); this.note(`遺物: ${u.name}が${SKILLS[k].name}を覚えていた`); } }
     for (let i = 0; i < (v.relic || 0); i++) { const p = this.relicPool(["c"]); if (p.length) this.gainRelic(this.pick(p)); }
+    if (v.bossRelic) { const p = this.relicPool(["b"]); if (p.length) this.gainRelic(this.pick(p)); }
   }
   // 難易度の補正。断罪は贖罪を土台に、段(asc)ごとの補正を重ねる
   dm() {
@@ -179,7 +188,7 @@ class Run {
     if (this.has("rig")) this.apCarry = Math.floor(b.ap / 2);
     if (b.result === "lose") { this.phase = "over"; this.note(`${LAYER[this.stage]}の${this.step >= this.steps ? "ボス戦" : (this.step + 1) + "地点目"}で全滅`); return; }
     for (const u of this.members) if (u.hp <= 0) { u.hp = this.has("fieldManual") ? Math.ceil(u.max * 0.25) : 1; u.bleed = u.fract = false; } // 仮: 戦闘不能はHP1で復帰
-    const ah = this.has("combatDrug") ? 0 : ((this.has("radio") ? 0.3 : CFG.afterHeal) + (this.has("canteen") ? 0.05 : 0) + ((this.vest && this.vest.after) || 0) / 100) * (this.dm().heal || 1);
+    const ah = this.has("combatDrug") ? 0 : ((this.has("radio") ? 0.3 : CFG.afterHeal) + (this.has("canteen") ? 0.05 : 0) + ((this.vest && this.vest.after) || 0) / 100 + ((this.vest && this.vest.bigAfter) || 0) / 100) * (this.dm().heal || 1);
     for (const u of this.members) u.hp = Math.min(u.max, u.hp + Math.ceil(u.max * ah));
     if (kind === "boss") {
       this.stats.bosses = (this.stats.bosses || 0) + 1;
@@ -270,7 +279,7 @@ class Run {
   // 覚える。枠が埋まっていれば drop を外して入れ替える(外したスキルの強化は失われる)
   learn(u, s, drop) {
     if (u.skills.includes(s)) return false;
-    if (u.skills.length >= SKILL_CAP) {
+    if (u.skills.length >= capOf(u)) {
       if (!drop || !u.skills.includes(drop)) return false;
       u.skills = u.skills.filter(x => x !== drop); u.up = u.up.filter(x => x !== drop); this.note(`${u.name} は ${SKILLS[drop].name} を外した`);
     }
@@ -473,66 +482,191 @@ const DIFFS = [
   { id: "diamond", name: "断罪", desc: "贖罪と同じ補正に、段ごとの補正が重なる。最初にレリックを3つから1つ選べる。頂にたどり着くと次の段が開く", need: "gold", ready: true, mods: {} },
 ];
 // ===== 遺物(断罪だけで持ち込める。ランをまたいで残る) =====
-// 効果: v=1つあたりの値(同じ効果が重なれば足し算)、only4=効果4つの遺物にだけ付く
-const VEST_FX = {
-  silver:   { v: 60, t: v => `出撃時、銀片+${v}` },
-  item:     { v: 1,  t: v => `出撃時、消耗品を${v}つ持っている` },
-  maxHp:    { v: 10, t: v => `全員の最大HP+${v}` },
-  learn:    { v: 1,  t: v => `出撃時、誰かがスキルを${v}つ多く覚えている` },
-  ap1:      { v: 1,  t: v => `1ターン目のAP+${v}` },
-  dmg:      { v: 5,  t: v => `与ダメ+${v}%` },
-  cut:      { v: 4,  t: v => `被ダメ-${v}%` },
-  heal:     { v: 10, t: v => `回復量+${v}%` },
-  bleed:    { v: 2,  t: v => `敵の出血ダメージ+${v}` },
-  mark:     { v: 5,  t: v => `印の効果+${v}%` },
-  guard:    { v: 8,  t: v => `ガード中の被ダメ-${v}%` },
-  boss:     { v: 6,  t: v => `ボスへの与ダメ+${v}%` },
-  basic:    { v: 3,  t: v => `通常攻撃のダメージ+${v}` },
-  killHeal: { v: 2,  t: v => `敵を倒した味方のHP+${v}` },
-  atkRole:  { v: 10, t: v => `アタッカーの与ダメ+${v}%` },
-  tankHp:   { v: 25, t: v => `タンクの最大HP+${v}` },
-  supHeal:  { v: 20, t: v => `サポーターの回復量+${v}%` },
-  reconSpd: { v: 2,  t: v => `リコンの速度+${v}` },
-  rest:     { v: 10, t: v => `安息地の回復+${v}%` },
-  shop:     { v: 10, t: v => `行商人の価格-${v}%` },
-  after:    { v: 3,  t: v => `戦闘後の回復+${v}%` },
-  eliteRelic: { v: 1, t: () => "強敵のレリックが「ときどき」以上になる", once: true },
-  relic:    { v: 1,  t: v => `出撃時、レリック(よく出る)を${v}つ持っている`, only4: true },
-};
-const VEST_BASE = ["指輪", "頭巾", "燭台", "冠", "鈴", "手鏡", "数珠", "杖", "外套", "短剣", "杯", "鍵", "首飾り", "籠手", "祈祷書", "仮面", "櫛", "角灯"];
+// 効果は約400種。格: n=並 / r=珍 / x=極(めったに出ない。出たらランの形が変わる)
+// 数値は min〜max の幅で振られる(最大値なら★)。同じ効果が重なれば足し算
+// 種類(cat): gen=汎用 / cond=条件付き / ch=キャラ専用 / sk=スキル専用 / x=極
+const VEST_FX = {};
+const vfx = (k, cat, tier, min, max, t, o = {}) => { VEST_FX[k] = { k, cat, tier, min, max, t, ...o }; };
+// 汎用
+vfx("silver", "gen", "n", 40, 80, v => `出撃時、銀片+${v}`);
+vfx("item", "gen", "n", 1, 1, () => "出撃時、消耗品を1つ持っている");
+vfx("maxHp", "gen", "n", 6, 14, v => `全員の最大HP+${v}`);
+vfx("learn", "gen", "r", 1, 1, () => "出撃時、誰かがスキルを1つ多く覚えている");
+vfx("ap1", "gen", "r", 1, 1, () => "1ターン目のAP+1");
+vfx("dmg", "gen", "n", 3, 8, v => `与ダメ+${v}%`);
+vfx("cut", "gen", "n", 2, 6, v => `被ダメ-${v}%`);
+vfx("heal", "gen", "n", 6, 15, v => `回復量+${v}%`);
+vfx("bleed", "gen", "n", 1, 3, v => `敵の出血ダメージ+${v}`);
+vfx("mark", "gen", "n", 3, 8, v => `印の効果+${v}%`);
+vfx("guard", "gen", "n", 5, 12, v => `ガード中の被ダメ-${v}%`);
+vfx("boss", "gen", "n", 4, 10, v => `ボスへの与ダメ+${v}%`);
+vfx("basic", "gen", "n", 2, 5, v => `通常攻撃のダメージ+${v}`);
+vfx("killHeal", "gen", "n", 1, 4, v => `敵を倒した味方のHP+${v}`);
+vfx("atkRole", "gen", "r", 6, 15, v => `アタッカーの与ダメ+${v}%`);
+vfx("tankHp", "gen", "n", 15, 35, v => `タンクの最大HP+${v}`);
+vfx("supHeal", "gen", "r", 10, 25, v => `サポーターの回復量+${v}%`);
+vfx("reconSpd", "gen", "n", 1, 3, v => `リコンの速度+${v}`);
+vfx("rest", "gen", "n", 5, 15, v => `安息地の回復+${v}%`);
+vfx("shop", "gen", "n", 5, 15, v => `行商人の価格-${v}%`);
+vfx("after", "gen", "n", 2, 5, v => `戦闘後の回復+${v}%`);
+vfx("eliteRelic", "gen", "r", 1, 1, () => "強敵のレリックが「ときどき」以上になる", { once: true });
+vfx("relic", "gen", "r", 1, 1, () => "出撃時、レリック(よく出る)を1つ持っている");
+vfx("itemCapV", "gen", "n", 1, 1, () => "物資の上限+1", { once: true });
+// 条件付き
+vfx("lowHp", "cond", "n", 10, 20, v => `HPが半分以下の味方の与ダメ+${v}%`);
+vfx("fullHp", "cond", "n", 6, 12, v => `HPが満タンの味方の与ダメ+${v}%`);
+vfx("t1", "cond", "n", 15, 30, v => `1ターン目の与ダメ+${v}%`);
+vfx("vsBleed", "cond", "n", 8, 15, v => `出血している敵への与ダメ+${v}%`);
+vfx("vsMark", "cond", "n", 6, 12, v => `印の付いた敵への与ダメ+${v}%`);
+vfx("vsArmor", "cond", "n", 8, 15, v => `装甲のある敵への与ダメ+${v}%`);
+vfx("lastFoe", "cond", "n", 8, 15, v => `敵が1体のとき、与ダメ+${v}%`);
+vfx("manyFoe", "cond", "n", 6, 12, v => `敵が3体以上のとき、被ダメ-${v}%`);
+vfx("soloAlly", "cond", "r", 25, 40, v => `生き残りが1人のとき、与ダメ+${v}%`);
+vfx("fallen", "cond", "r", 15, 30, v => `味方が倒れていると、与ダメ+${v}%`);
+vfx("bossCut", "cond", "n", 5, 10, v => `ボス戦の被ダメ-${v}%`);
+vfx("aoeCut", "cond", "n", 8, 15, v => `全体攻撃の被ダメ-${v}%`);
+vfx("singleCut", "cond", "n", 4, 8, v => `単体攻撃の被ダメ-${v}%`);
+vfx("apRich", "cond", "n", 8, 15, v => `APが5以上残っているとき、与ダメ+${v}%`);
+vfx("early", "cond", "n", 8, 15, v => `敵より先に動いた味方の与ダメ+${v}%`);
+vfx("guardHeal", "cond", "n", 3, 6, v => `ガードすると、最大HPの${v}%回復`);
+vfx("killAp1", "cond", "r", 1, 1, () => "敵を倒すとAP+1(1ターンに1回)", { once: true });
+vfx("openBleed", "cond", "n", 4, 8, v => `戦闘開始時、敵1体を出血させる(3ターン、${v}ずつ)`);
+vfx("openMark", "cond", "n", 10, 20, v => `ボス戦の開始時、ボスに印(+${v}%、2ターン)`);
+vfx("basicBleed", "cond", "n", 3, 6, v => `通常攻撃が当たった敵を出血させる(1ターン、${v})`);
+vfx("itemHeal", "cond", "n", 20, 40, v => `消耗品の回復量+${v}%`);
+vfx("counterV", "cond", "n", 5, 10, v => `反撃のダメージ+${v}`);
+// 極(1%ほど。名前は持ち主の名になる)
+vfx("capPlus", "x", "x", 1, 1, () => "全員のスキル枠+1", { once: true, named: "シオンの箒" });
+vfx("apRegen", "x", "x", 1, 1, () => "毎ターンのAP回復+1", { once: true, named: "アウレルの髪紐" });
+vfx("twinBasic", "x", "x", 1, 1, () => "通常攻撃が2回当たる", { once: true, named: "ドルヴの槌" });
+vfx("bossRelic", "x", "x", 1, 1, () => "出撃時、ボス報酬のレリックを1つ持っている", { once: true, named: "空の玉座の欠片" });
+vfx("lastStand", "x", "x", 1, 1, () => "各戦闘で一度だけ、倒れるはずの味方がHP1で踏みとどまる", { once: true, named: "イェナの花冠" });
+vfx("allUp", "x", "x", 1, 1, () => "出撃時、全員の最初のスキルが1段階強化されている", { once: true, named: "最初の巡礼者の杖" });
+vfx("killAp", "x", "x", 1, 1, () => "敵を倒すたびにAP+1", { once: true, named: "隊長の名簿" });
+vfx("bigAfter", "x", "x", 15, 15, () => "戦闘後の回復+15%", { once: true, named: "モルガの前掛け" });
+// キャラ専用(各キャラ5種)
+for (const p of PARTY_ALL) {
+  const k = p.key, n = p.name;
+  vfx(`ch.hp.${k}`, "ch", "n", 20, 40, v => `${n}の最大HP+${v}`, { ch: k, f: "hp" });
+  vfx(`ch.spd.${k}`, "ch", "n", 1, 3, v => `${n}の速度+${v}`, { ch: k, f: "spd" });
+  vfx(`ch.dmg.${k}`, "ch", "r", 8, 15, v => `${n}の与ダメ+${v}%`, { ch: k, f: "dmg" });
+  vfx(`ch.cut.${k}`, "ch", "r", 6, 12, v => `${n}の被ダメ-${v}%`, { ch: k, f: "cut" });
+  vfx(`ch.up.${k}`, "ch", "r", 1, 1, () => `出撃時、${n}の最初のスキルが1段階強化されている`, { ch: k, f: "up", once: true });
+}
+// スキル専用: 威力(数値そのものを上げる)・AP-1・先制になる・覚えて出る
+const SK_NOPOW = ["stimAtk", "spotter", "rally", "order", "focus", "brace", "appraise", "regen"];
+for (const id in SKILLS) {
+  const s = SKILLS[id], nm = s.name, d0 = s.d(s.val);
+  const dmg = /ダメージ|敵[^。]{0,8}に\d+|に\d+(、|。|$)|\d+ずつ/.test(d0) && !/被ダメ|受けるダメージ/.test(d0.split("。")[0]), heal = /HP\+\d+/.test(d0);
+  if (s.val != null && (dmg || heal) && !SK_NOPOW.includes(id)) vfx(`sk.pow.${id}`, "sk", "n", 15, 35, v => `${nm}の${heal && !dmg ? "回復量" : "威力"}+${v}%`, { sk: id, f: "pow" });
+  if (s.cost >= 2) vfx(`sk.cost.${id}`, "sk", "r", 1, 1, () => `${nm}のAP-1`, { sk: id, f: "cost", once: true });
+  if (!s.pri && !s.free && !s.allyFirst && s.cost > 0) vfx(`sk.pri.${id}`, "sk", "r", 1, 1, () => `${nm}が先に動く(先制)`, { sk: id, f: "pri", once: true });
+  vfx(`sk.learn.${id}`, "sk", "n", 1, 1, () => `出撃時、誰かが${nm}を覚えている`, { sk: id, f: "learn", once: true });
+}
+const VEST_BASE = ["指輪", "頭巾", "燭台", "冠", "鈴", "手鏡", "数珠", "杖", "外套", "短剣", "杯", "鍵", "首飾り", "籠手", "祈祷書", "仮面", "櫛", "角灯", "帯", "笛", "印章", "骨の匙", "耳飾り", "香炉の蓋"];
 const VEST_AGE = [null, "煤けた", "擦り切れた", "名の削れた", "主のない"]; // 効果の数で古び方が決まる
-const VEST_ASH = [0, 10, 25, 50, 90]; // 分解でもらえる灰
+const VEST_ASH = [0, 10, 25, 50, 90]; // 分解でもらえる灰(極が付いていれば+60)
 const VEST_MAX = 6;
+const VEST_TIER = { n: "並", r: "珍", x: "極" };
+const VEST_COST = { reroll: 30, polish: 15, lock: 10 };
+const PITY = 20; // 深い祈りでこの回数続けて極が出なければ、次の深い祈りで極が確定
 const PRAYERS = [
   { id: "small", name: "小さな祈り", cost: 40, w: [0, 70, 30, 0, 0], desc: "効果1〜2つの遺物" },
   { id: "deep", name: "深い祈り", cost: 120, w: [0, 0, 50, 35, 15], desc: "効果2〜4つの遺物" },
 ];
-const vestName = vo => `${VEST_AGE[vo.fx.length]}${vo.base}`;
-const vestLines = vo => vo.fx.map(k => VEST_FX[k].t(VEST_FX[k].v));
-function vestSum(vo) { const o = {}; for (const k of (vo && vo.fx) || []) o[k] = (o[k] || 0) + VEST_FX[k].v; return o; }
-// 効果n個の遺物を作る。rnd は 0〜1 を返す関数
-function makeVestige(rnd, n) {
-  const pick = a => a[Math.floor(rnd() * a.length)], fx = [];
-  while (fx.length < n) { const k = pick(Object.keys(VEST_FX)); if (VEST_FX[k].only4 && n < 4) continue; if ((VEST_FX[k].once || VEST_FX[k].only4) && fx.includes(k)) continue; fx.push(k); }
-  return { base: pick(VEST_BASE), fx };
-}
+// 格ごと・種類ごとの候補
+const VEST_POOL = {}; for (const k in VEST_FX) { const f = VEST_FX[k], key = f.tier === "x" ? "x" : `${f.tier}.${f.cat}`; (VEST_POOL[key] = VEST_POOL[key] || []).push(k); }
+const VEST_CAT_W = { gen: 30, cond: 20, ch: 20, sk: 30 };
+const VEST_TIER_W = { n: 75, r: 24, x: 1 };
 const rollW = (rnd, w) => { let x = rnd() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) { x -= w[i]; if (x < 0) return i; } return w.length - 1; };
+const rollKey = (rnd, obj) => { const ks = Object.keys(obj); return ks[rollW(rnd, ks.map(k => obj[k]))]; };
+const rollV = (rnd, f) => f.min + Math.floor(rnd() * (f.max - f.min + 1));
+// 効果を1つ振る。force: "x" なら極を確定。have: すでに付いている効果(once のものは重ねない)
+function rollFx(rnd, have = [], force) {
+  for (let g = 0; g < 50; g++) {
+    const tier = force || rollKey(rnd, VEST_TIER_W);
+    const pool = tier === "x" ? VEST_POOL.x : VEST_POOL[`${tier}.${rollKey(rnd, VEST_CAT_W)}`];
+    if (!pool || !pool.length) continue;
+    const k = pool[Math.floor(rnd() * pool.length)], f = VEST_FX[k];
+    if ((f.once || f.cat === "sk" || f.cat === "ch") && have.some(x => x.k === k)) continue;
+    if (tier === "x" && have.some(x => VEST_FX[x.k] && VEST_FX[x.k].tier === "x")) continue; // 極は1つの遺物に1つまで
+    return { k, v: rollV(rnd, f) };
+  }
+  return { k: "dmg", v: rollV(rnd, VEST_FX.dmg) };
+}
+function makeVestige(rnd, n, forceX) {
+  const fx = []; for (let i = 0; i < n; i++) fx.push(rollFx(rnd, fx, forceX && i === 0 ? "x" : null));
+  return { base: VEST_BASE[Math.floor(rnd() * VEST_BASE.length)], fx };
+}
+// 古い形式(効果がキーの文字列だけ)を直す
+const vfxOf = x => typeof x === "string" ? { k: x, v: (VEST_FX[x] || { max: 1 }).max } : x;
+function vestFixOne(vo) { if (vo) vo.fx = vo.fx.map(vfxOf).filter(x => VEST_FX[x.k]); return vo; }
+const vestX = vo => vo.fx.map(vfxOf).find(x => VEST_FX[x.k] && VEST_FX[x.k].tier === "x");
+const vestName = vo => { const x = vestX(vo); return x ? VEST_FX[x.k].named : `${VEST_AGE[vo.fx.length]}${vo.base}`; };
+const vfxLine = x => { const f = VEST_FX[x.k]; return `${f.tier === "x" ? "◆" : f.tier === "r" ? "◇" : ""}${f.t(x.v)}${f.max > f.min && x.v >= f.max ? "★" : ""}${x.lock ? "(封)" : ""}`; };
+const vestLines = vo => vo.fx.map(vfxOf).map(vfxLine);
+const vestAshOf = vo => VEST_ASH[vo.fx.length] + (vestX(vo) ? 60 : 0);
+// 合計: 汎用・条件・極はキーごとの足し算。キャラ専用は ch[キャラ][f]、スキル専用は sk[f][スキル]
+function vestSum(vo) {
+  const o = { ch: {}, sk: { pow: {}, cost: {}, pri: {}, learn: {} } };
+  for (const x0 of (vo && vo.fx) || []) { const x = vfxOf(x0), f = VEST_FX[x.k]; if (!f) continue;
+    if (f.cat === "ch") { const c = o.ch[f.ch] = o.ch[f.ch] || {}; c[f.f] = (c[f.f] || 0) + x.v; }
+    else if (f.cat === "sk") o.sk[f.f][f.sk] = (o.sk[f.f][f.sk] || 0) + x.v;
+    else o[x.k] = (o[x.k] || 0) + x.v; }
+  return o;
+}
 // 断罪のランの後にもらえる遺物。登った層・頂・段が高いほど効果が多くなりやすい
 function vestOfRun(run, rnd) {
   const sc = (run.stage - 1) + (run.phase === "clear" ? 1 : 0) + (run.asc || 0) / 3;
   return makeVestige(rnd, rollW(rnd, [0, Math.max(5, 50 - sc * 9), 35, 12 + sc * 5, 3 + sc * 4]));
 }
 // 戦闘中の効果は、擬似レリック _vest が b.vest を見て効かせる
-const VV = b => b.vest || {}; // 遺物なしでも落ちないように
+const VV = b => b.vest || {};
+const vAlly = c => c.src && c.src.side === "ally" && c.src.max;
 RELICS._vest = { name: "遺物", desc: "", mod: {
   turnAp: (v, b, c) => c.turn === 1 ? v + (VV(b).ap1 || 0) : v,
-  dmgOut: (v, b, c) => { if (c.src.side !== "ally" || !c.src.max) return v; let m = 1 + (VV(b).dmg || 0) / 100; if (c.src.cls === "assault") m += (VV(b).atkRole || 0) / 100; if (c.victim.boss) m += (VV(b).boss || 0) / 100; return v * m; },
-  dmgIn: (v, b, c) => v * (1 - (VV(b).cut || 0) / 100) * (c.victim.guard ? 1 - (VV(b).guard || 0) / 100 : 1),
-  healAmt: (v, b, c) => { const h = b.party.find(u => u.id === b.by); return v * (1 + (VV(b).heal || 0) / 100 + (h && h.cls === "support" && !c.fromItem ? (VV(b).supHeal || 0) / 100 : 0)); },
+  apRegen: (v, b) => v + (VV(b).apRegen || 0),
+  dmgOut: (v, b, c) => {
+    if (!vAlly(c)) return v; const V = VV(b), u = c.src, e = c.victim;
+    let m = 100 + (V.dmg || 0);
+    if (u.cls === "assault") m += (V.atkRole || 0);
+    if (e.boss) m += (V.boss || 0);
+    if (V.ch[u.key] && V.ch[u.key].dmg) m += V.ch[u.key].dmg;
+    if (V.lowHp && u.hp <= u.max / 2) m += V.lowHp;
+    if (V.fullHp && u.hp >= u.max) m += V.fullHp;
+    if (V.t1 && b.turn === 1) m += V.t1;
+    if (V.vsBleed && e.lacer > 0) m += V.vsBleed;
+    if (V.vsMark && e.mark > 0) m += V.vsMark;
+    if (V.vsArmor && e.armor > 0) m += V.vsArmor;
+    if (V.lastFoe && b.alive(b.enemies).length === 1) m += V.lastFoe;
+    if (V.soloAlly && b.alive(b.party).length === 1) m += V.soloAlly;
+    if (V.fallen && b.party.some(x => x.hp <= 0)) m += V.fallen;
+    if (V.apRich && b.ap >= 5) m += V.apRich;
+    if (V.early && !b.enemyActed) m += V.early;
+    return v * m / 100; },
+  dmgIn: (v, b, c) => { const V = VV(b), u = c.victim; if (!u.max) return v;
+    let m = (1 - (V.cut || 0) / 100) * (u.guard ? 1 - (V.guard || 0) / 100 : 1);
+    if (V.ch[u.key] && V.ch[u.key].cut) m *= 1 - V.ch[u.key].cut / 100;
+    if (V.manyFoe && b.alive(b.enemies).length >= 3) m *= 1 - V.manyFoe / 100;
+    if (V.bossCut && b.enemies.some(e => e.boss)) m *= 1 - V.bossCut / 100;
+    if (V.aoeCut && !c.single) m *= 1 - V.aoeCut / 100;
+    if (V.singleCut && c.single) m *= 1 - V.singleCut / 100;
+    return v * m; },
+  healAmt: (v, b, c) => { const V = VV(b), h = b.party.find(u => u.id === b.by); return v * (1 + (V.heal || 0) / 100 + (h && h.cls === "support" && !c.fromItem ? (V.supHeal || 0) / 100 : 0) + (c.fromItem ? (V.itemHeal || 0) / 100 : 0)); },
   markV: (v, b) => v + (VV(b).mark || 0),
   basicAtk: (v, b) => v + (VV(b).basic || 0),
+  counterDmg: (v, b) => v + (VV(b).counterV || 0),
+  basicHits: (v, b) => VV(b).twinBasic ? Math.max(v, 2) : v,
 }, on: {
-  enemyDown: (b, c) => { const u = c.src; if (VV(b).killHeal && u && u.side === "ally" && u.max && u.hp > 0) b.heal(u, VV(b).killHeal, true); },
+  afterPlan: b => { const V = VV(b); if (b.turn !== 1) return;
+    if (V.openBleed) { const es = b.alive(b.enemies); if (es.length) { const e = b.pick(es); bleedE(b, e, 3, V.openBleed); } }
+    if (V.openMark) for (const e of b.alive(b.enemies)) if (e.boss) { e.mark = Math.max(e.mark || 0, 2); e.markV = Math.max(e.markV || 0, V.openMark); } },
+  enemyDown: (b, c) => { const V = VV(b), u = c.src; if (!(u && u.side === "ally" && u.max && u.hp > 0)) return;
+    if (V.killHeal) b.heal(u, V.killHeal, true);
+    if (V.killAp) { if (b.ap < b.apMax()) { b.ap++; b.say("遺物: AP+1", "skill"); } }
+    else if (V.killAp1 && b.killApT !== b.turn && b.ap < b.apMax()) { b.killApT = b.turn; b.ap++; b.say("遺物: AP+1", "skill"); } },
+  afterGuard: (b, u) => { if (VV(b).guardHeal) b.heal(u, Math.round(u.max * VV(b).guardHeal / 100), true); },
+  afterHit: (b, c) => { if (VV(b).basicBleed && c.basic && vAlly(c) && c.victim.side === "enemy" && c.victim.hp > 0) bleedE(b, c.victim, 1, VV(b).basicBleed); },
 } };
 // 断罪の段(+1〜+9)。+N はそれ以下の段の補正もすべて重なる。m は Run.dm() に足す値(ascで始まる数・healは掛け算)
 const ASC = [
@@ -594,16 +728,36 @@ function metaSync(m, run) {
   for (const u of UNLOCKS) if (!m.unlocked.includes(u.id) && u.test(t)) { m.unlocked.push(u.id); fresh.push(u); }
   return fresh;
 }
-// 遺物の保管と灰(meta.vest: 遺物の配列、meta.ash: 灰、meta.vestNew: 保管がいっぱいで置き場を待っている遺物)
+// 遺物の保管と灰(meta.vest: 遺物の配列、meta.ash: 灰、meta.vestNew: 保管がいっぱいで置き場を待っている遺物、meta.pity: 深い祈りで極が出ていない回数)
+function vestFix(m) { m.vest = (m.vest || []).map(vestFixOne); if (m.vestNew) vestFixOne(m.vestNew); return m; }
 function vestGrant(m, run, rnd) {
   if (run.diff !== "diamond" || m.vestSeed === run.seed) return null;
-  m.vestSeed = run.seed; m.vest = m.vest || []; const vo = vestOfRun(run, rnd);
+  vestFix(m); m.vestSeed = run.seed; const vo = vestOfRun(run, rnd);
   if (m.vest.length < VEST_MAX) m.vest.push(vo); else m.vestNew = vo;
   return vo;
 }
-function vestBreak(m, i) { const vo = m.vest[i]; if (!vo) return 0; m.vest.splice(i, 1); const a = VEST_ASH[vo.fx.length]; m.ash = (m.ash || 0) + a; if (m.vestNew && m.vest.length < VEST_MAX) { m.vest.push(m.vestNew); m.vestNew = null; } return a; }
-function vestDropNew(m) { if (!m.vestNew) return 0; const a = VEST_ASH[m.vestNew.fx.length]; m.ash = (m.ash || 0) + a; m.vestNew = null; return a; }
-function vestPray(m, id, rnd) { const p = PRAYERS.find(x => x.id === id); m.vest = m.vest || []; if (!p || (m.ash || 0) < p.cost || m.vest.length >= VEST_MAX) return null; m.ash -= p.cost; const vo = makeVestige(rnd, rollW(rnd, p.w)); m.vest.push(vo); return vo; }
+function vestBreak(m, i) { vestFix(m); const vo = m.vest[i]; if (!vo) return 0; m.vest.splice(i, 1); const a = vestAshOf(vo); m.ash = (m.ash || 0) + a; if (m.vestNew && m.vest.length < VEST_MAX) { m.vest.push(m.vestNew); m.vestNew = null; } return a; }
+function vestDropNew(m) { if (!m.vestNew) return 0; const a = vestAshOf(m.vestNew); m.ash = (m.ash || 0) + a; m.vestNew = null; return a; }
+function vestPray(m, id, rnd) {
+  vestFix(m); const p = PRAYERS.find(x => x.id === id); if (!p || (m.ash || 0) < p.cost || m.vest.length >= VEST_MAX) return null;
+  m.ash -= p.cost; const force = id === "deep" && (m.pity || 0) >= PITY;
+  const vo = makeVestige(rnd, rollW(rnd, p.w), force);
+  if (id === "deep") m.pity = vestX(vo) ? 0 : (m.pity || 0) + 1;
+  m.vest.push(vo); return vo;
+}
+// 灰の使い道: 振り直し(効果を別の効果に)・磨き直し(数値だけ引き直す)・封じ(振り直しで消えないように。1つの遺物に1つ)
+function vestReroll(m, i, j, rnd) {
+  vestFix(m); const vo = m.vest[i]; if (!vo || !vo.fx[j] || vo.fx[j].lock || (m.ash || 0) < VEST_COST.reroll) return null;
+  m.ash -= VEST_COST.reroll; const rest = vo.fx.filter((_, q) => q !== j); vo.fx[j] = rollFx(rnd, rest); return vo.fx[j];
+}
+function vestPolish(m, i, j, rnd) {
+  vestFix(m); const vo = m.vest[i], x = vo && vo.fx[j]; if (!x || (m.ash || 0) < VEST_COST.polish) return null; const f = VEST_FX[x.k]; if (f.max <= f.min) return null;
+  m.ash -= VEST_COST.polish; x.v = rollV(rnd, f); return x;
+}
+function vestLock(m, i, j) {
+  vestFix(m); const vo = m.vest[i], x = vo && vo.fx[j]; if (!x || x.lock || (m.ash || 0) < VEST_COST.lock) return null;
+  m.ash -= VEST_COST.lock; for (const y of vo.fx) delete y.lock; x.lock = true; return x;
+}
 function unlockName(u) { return u.kind === "char" ? (PARTY_ALL.find(p => p.key === u.key) || { name: u.key }).name : `レリック「${RELICS[u.key].name}」`; }
 
 // ===== ボット用: 報酬画面での選び方(シミュレーション用) =====
@@ -614,7 +768,7 @@ function autoGrow(r, pref = []) {
   if (r.small) { const b = bestUp(); if (b && r.small.some(x => x.k === "up")) return r.takeSmall("up", b); return r.takeSmall("skip"); }
   if (r.offer && r.offer.length) {
     const rank = o => { const k = pref.indexOf(o.s); return k < 0 ? 40 : k; };
-    const free = r.offer.map((o, i) => [o, i]).filter(([o]) => o.u.skills.length < SKILL_CAP).sort((a, b) => rank(a[0]) - rank(b[0]));
+    const free = r.offer.map((o, i) => [o, i]).filter(([o]) => o.u.skills.length < capOf(o.u)).sort((a, b) => rank(a[0]) - rank(b[0]));
     if (free.length && rank(free[0][0]) < 40) return r.takeSkill(free[0][1]);
     const b = bestUp(); if (b) return r.takeSkill("up", b);
     if (free.length) return r.takeSkill(free[0][1]);

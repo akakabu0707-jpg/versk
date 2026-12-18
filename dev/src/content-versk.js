@@ -351,7 +351,7 @@ function autoItem(b) {
     if (b.useItemNow(k, t === true ? null : t)) return; }
 }
 const ITEM_MAX = 5;
-const itemCap = o => ITEM_MAX + (o && o.has && o.has("leatherBag") ? 1 : 0); // 革の鞄
+const itemCap = o => ITEM_MAX + (o && o.has && o.has("leatherBag") ? 1 : 0) + (o && o.vest && o.vest.itemCapV ? 1 : 0); // 革の鞄・遺物
 const FLEE_PENALTY = 30; // 逃げられた敵1体あたりの報酬減(銀片)
 
 // ---- レリック ----
@@ -547,6 +547,7 @@ const PARTY_ALL = [
   { key: "OBS Operator", name: "黒鉄", look: "黒い鎧の、紋章だけが削られている。", cls: "assault", fac: "", role: "アタッカー", hp: 115, spd: 12, atk: 20, trait: "plated", skills: ["apShot", "entry", "double"], note: "護衛も装甲も抜く", named: true },
 ];
 const SKILL_CAP = 3;
+const capOf = u => SKILL_CAP + (u.capPlus || 0); // スキル枠(遺物の極で+1)
 
 // ---- 敵 ----
 // ai: ENEMY_AI のキー / aim: random|lowhp|attacker / boss: true でステージ補正を受けない

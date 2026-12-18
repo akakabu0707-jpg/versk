@@ -22,7 +22,11 @@ with sync_playwright() as p:
     click("主のない"); print(mt(), ops()); click("分解する"); click("分解する"); print("after break:", mt())
     pg.evaluate("localStorage.setItem('versk-term-meta', JSON.stringify({...JSON.parse(localStorage.getItem('versk-term-meta'))}))")
     click("小さな祈り"); print("pray:", mt(), pg.locator(".ln").last.inner_text())
-    click("戻る"); click("挑む"); click("断罪"); click("断罪+2"); click("登る"); print("vestPick:", mt(), [o[0] for o in ops()])
+    click("擦り切れた"); click("振り直す"); print("reroll menu:", mt(), [o for o in ops()]); pg.locator(".op").nth(1).evaluate("e=>e.click()"); pg.wait_for_timeout(150); print("  ->", pg.locator(".ln").last.inner_text(), "|", mt())
+    click("封じる"); pg.locator(".op").nth(1).evaluate("e=>e.click()"); pg.wait_for_timeout(150); print("lock ->", pg.locator(".ln").last.inner_text())
+    click("振り直す"); print("reroll after lock:", ops())
+    click("戻る"); click("磨き直す"); print("polish menu:", ops()); pg.locator(".op:not([disabled])").nth(1).evaluate("e=>e.click()"); pg.wait_for_timeout(150); print("  ->", pg.locator(".ln").last.inner_text())
+    click("戻る"); click("戻る"); click("挑む"); click("断罪"); click("断罪+2"); click("登る"); print("vestPick:", mt(), [o[0] for o in ops()])
     click("煤けた"); print("start:", mt(), "|", " / ".join(pg.locator(".ln").all_inner_texts()[-4:]))
     # ランを終わらせる(全滅)→遺物を拾う
     pg.evaluate("__t.R.phase='over'; __t.R.stage=4; window.__t.route ? __t.route() : 0")
