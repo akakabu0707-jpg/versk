@@ -303,3 +303,5 @@ Claude が作業の区切りごとに更新する。新しいチャットに移�
 ## v2.9.1(2026-12-18): 書体を DotGothic16 に
 - ベストテンDOTは画数の多い漢字(墓標・簒奪・礎など)が潰れて読みにくい、とユーザー。DotGothic16(SIL OFL、16ドットで漢字の画をほぼ省かない)・PixelMplus12 と見比べて、DotGothic16 に決定。
 - 作り方: dev/tools/build_font.py。npm の @fontsource/dotgothic16 は文字範囲ごとに分かれた woff2 なので、使う字だけを各ファイルから抜き出して1つにまとめ(fontTools.merge)、woff2 にして term.src.html に埋め込む。engine.js と term.src.html にある字を chars.txt に自動で足す。約75KB。▣▶ は書体になく、端末の等幅に落ちる。
+
+## v2.9.2: レア度の表示を コモン/アンコモン/レア/エピック に(旧: よく出る/ときどき/まれ/ボス報酬)。コモンも名前に添える。

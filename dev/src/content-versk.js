@@ -522,7 +522,7 @@ const RELIC_TIER = {
   altarAsh: "b", cursedRing: "b", emptyCrown: "b", ashIncense: "b",
 };
 for (const k in RELICS) RELICS[k].tier = RELIC_TIER[k] || "c";
-const TIER_NAME = { c: "よく出る", u: "ときどき", r: "まれ", b: "ボス報酬" };
+const TIER_NAME = { c: "コモン", u: "アンコモン", r: "レア", b: "エピック" };
 
 // ---- 味方キャラ(skillsの先頭が初期スキル、残りは道中で覚える候補) ----
 const PARTY_ALL = [
