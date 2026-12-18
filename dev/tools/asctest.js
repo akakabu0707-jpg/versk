@@ -20,11 +20,11 @@ const R = (asc, diff = "diamond", seed = 7) => new E.Run(seed, P, { diff, asc })
   T("+9 ボス2連戦の旗", d9.dm().twinBoss && !R(8).dm().twinBoss);
   T("段の上限", R(15).asc === 9 && R(3, "gold").asc === 0);
   // 1つ下の段ではまだ効いていないこと
-  T("+1だけ: 強敵の重み", R(1).dm().eliteW === 2 && !R(1).dm().ascHp);
+  T("+1だけ: 強敵戦+1体", R(1).dm().eliteExtra === 2 && !R(1).dm().ascHp && !R(0).dm().eliteExtra);
 }
-// +1 強敵の地点が増える(地点の候補に強敵が出る割合)
-{ const cnt = asc => { let n = 0, t = 0; for (let s = 0; s < 300; s++) { const r = R(asc, "diamond", s); r.step = 3; for (let k = 0; k < 5; k++) { const ns = r.genNodes(); t += ns.length; n += ns.filter(x => x.type === "elite").length; } } return n / t; };
-  const a = cnt(0), b = cnt(1); T("+1 強敵が増える", b > a * 1.2, `${a.toFixed(3)} → ${b.toFixed(3)}`); }
+// +1 強敵戦に敵が1体増える(第一層から)
+{ const n = asc => { const r = R(asc); r.chooseRelic(null); r.stage = 2; r.nodes = [{ type: "elite" }]; r.choose(0); return r.battle.enemies.length; };
+  let more = 0; for (let k = 0; k < 5; k++) if (n(1) === n(0) + 1) more++; T("+1 強敵戦に1体増える", more === 5); }
 // +8 戦闘で1ターン目のAPが2減る
 { const r = R(8); r.chooseRelic(null); r.startBattle(["stray"], "battle"); const b = r.battle; b.startTurn(); const r0 = R(7); r0.chooseRelic(null); r0.startBattle(["stray"], "battle"); r0.battle.startTurn(); T("+8 戦闘中のAP", b.ap === r0.battle.ap - 2, `${b.ap} vs ${r0.battle.ap}`); b.resolve([]); b.startTurn(); T("+8 2ターン目は普通", b.ap > 0); }
 // 保存と読み込み

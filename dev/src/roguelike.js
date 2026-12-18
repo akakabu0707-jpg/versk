@@ -140,7 +140,7 @@ class Run {
     if (p.length < 3) for (const r of this.relicPool(["r"])) if (p.length < 3 && !p.includes(r)) p.push(r);
     return p;
   }
-  chooseRelic(i) { if (!this.relicOffer) return; const r = i == null ? null : this.relicOffer[i]; if (r) { this.gainRelic(r); if (this.reward) this.reward.relic = r; } this.relicOffer = null; this.startOffer = false; }
+  chooseRelic(i) { if (!this.relicOffer) return; const r = i == null ? null : this.relicOffer[i]; if (r) { this.gainRelic(r); if (this.reward) this.reward.relic = r; } this.relicOffer = null; this.startOffer = false; this.relicKind = null; }
   gainRelic(r) {
     if (!r || this.has(r)) return;
     this.relics.push(r); this.note(`レリック「${RELICS[r].name}」を入手`);
@@ -180,7 +180,7 @@ class Run {
     if (!n) return; // 古い画面のボタンが押された場合
     const sd = this.stageDef;
     if (n.type === "battle") return this.startBattle(this.pick(this.step < 3 ? sd.early : sd.late), "battle");
-    if (n.type === "elite") { const ids = this.pick(sd.elite), dm = this.dm(); return this.startBattle(dm.eliteExtra && this.stage >= dm.eliteExtra ? [...ids, this.pick(sd.early)[0]] : ids, "elite"); }
+    if (n.type === "elite") { const ids = this.pick(sd.elite), dm = this.dm(); return this.startBattle(dm.eliteExtra && this.stage >= dm.eliteExtra ? [...ids, this.pick(STAGES[0].early)[0]] : ids, "elite"); } // 足すのは第一層の序盤の敵(層の強さに合わせて伸びる)
     if (n.type === "boss") return this.startBattle(MAPS[this.map].boss, "boss");
     if (n.type === "trader") return this.openTrader(n.who);
     if (n.type === "event") return this.openEvent();
@@ -241,7 +241,9 @@ class Run {
     if (this.rand() < (kind === "elite" ? 1 : 0.4)) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < itemCap(this)) { this.items.push(it); loot.push(ITEMS[it].name); } }
     if (this.has("alchemyPot")) { const it = this.pick(Object.keys(ITEMS)); if (this.items.length < itemCap(this)) { this.items.push(it); loot.push(`${ITEMS[it].name}(錬金の釜)`); } }
     this.reward = { rub, loot };
-    if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const r = this.rollRelic(this.vest && this.vest.eliteRelic ? { c: 0, u: 70, r: 30 } : undefined); if (r) { this.gainRelic(r); this.reward.relic = r; } }
+    if (kind === "elite") { this.stats.elites++; this.offer = this.skillOffer(); const w = this.vest && this.vest.eliteRelic ? { c: 0, u: 70, r: 30 } : undefined, o = []; // 強敵のレリックは2つから1つ選ぶ
+      for (let k = 0; k < 10 && o.length < 2; k++) { const r = this.rollRelic(w); if (r && !o.includes(r)) o.push(r); }
+      if (o.length) { this.relicOffer = o; this.relicKind = "elite"; } }
     else { this.offer = null; if (kind === "battle") this.small = this.smallOffer(); }
     this.phase = "reward";
   }
@@ -682,7 +684,7 @@ RELICS._vest = { name: "遺物", desc: "", mod: {
 // 断罪の段(+1〜+9)。+N はそれ以下の段の補正もすべて重なる。m は Run.dm() に足す値(ascで始まる数・healは掛け算)
 const ASC = [
   null,
-  { name: "強敵の地点が増える", m: { eliteW: 2 } },
+  { name: "第二層から、強敵戦に敵が1体増える", m: { eliteExtra: 2 } },
   { name: "通常の敵のHP+10%", m: { ascHp: 1.1 } },
   { name: "安息地の回復50%→35%", m: { rest: 0.35 } },
   { name: "ボスのHP+10%", m: { ascBossHp: 1.1 } },
@@ -798,7 +800,7 @@ function saveRun(r) {
     offer: r.offer ? r.offer.map(o => ({ u: o.u.id, s: o.s, off: o.off || null })) : null,
     shop: r.shop ? { ...r.shop, goods: r.shop.goods.map(g => g.u ? { ...g, u: g.u.id } : g) } : null,
     event: r.event, frags: r.frags || 0, fragStage: !!r.fragStage, pendingFrag: !!r.pendingFrag, clearType: r.clearType || null,
-    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, vest: r.vest || null, vestObj: r.vestObj || null, asc: r.asc || 0, startOffer: !!r.startOffer, twinDone: !!r.twinDone, twinMap: r.twinMap || null, twinNoted: !!r.twinNoted, small: r.small || null, upCands: r.upCands ? r.upCands.map(c => ({ u: c.u.id, s: c.s })) : null,
+    lockedRelics: r.lockedRelics || [], bossesKilled: r.bossesKilled || [], diff: r.diff || "silver", obsKills: r.obsKills || 0, relicOffer: r.relicOffer || null, relicKind: r.relicKind || null, vest: r.vest || null, vestObj: r.vestObj || null, asc: r.asc || 0, startOffer: !!r.startOffer, twinDone: !!r.twinDone, twinMap: r.twinMap || null, twinNoted: !!r.twinNoted, small: r.small || null, upCands: r.upCands ? r.upCands.map(c => ({ u: c.u.id, s: c.s })) : null,
   };
   const b = r.battle;
   if (r.phase === "battle" && b) data.battle = saveBattle(b);
@@ -811,7 +813,7 @@ function loadRun(str) {
   Object.assign(r, { stage: d.stage, map: d.map, stageAdvance: d.stageAdvance, seed: d.seed, rrs: d.rrs, items: d.items, rub: d.rub, step: d.step, journal: d.journal, phase: d.phase, nodes: d.nodes,
     relics: d.relics, quest: d.quest, med: d.med, apCarry: d.apCarry, stats: d.stats, battleKind: d.battleKind, reward: d.reward, restDone: d.restDone, event: d.event,
     frags: d.frags || 0, fragStage: !!d.fragStage, pendingFrag: !!d.pendingFrag, clearType: d.clearType || null,
-    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null, vest: d.vest || null, vestObj: d.vestObj || null, asc: d.asc || 0, startOffer: !!d.startOffer, twinDone: !!d.twinDone, twinMap: d.twinMap || null, twinNoted: !!d.twinNoted, small: d.small || null });
+    lockedRelics: d.lockedRelics || [], bossesKilled: d.bossesKilled || [], diff: d.diff || "silver", obsKills: d.obsKills || 0, relicOffer: d.relicOffer || null, relicKind: d.relicKind || null, vest: d.vest || null, vestObj: d.vestObj || null, asc: d.asc || 0, startOffer: !!d.startOffer, twinDone: !!d.twinDone, twinMap: d.twinMap || null, twinNoted: !!d.twinNoted, small: d.small || null });
   r.members = d.members.map(u => ({ ...u, coverBy: null }));
   for (const u of r.members) if (!u.key) { const p = PARTY_ALL.find(q => q.key === u.name); if (p) { u.key = p.key; u.name = p.name; } } // 名前の置き換え前の保存
   const byId = id => r.members.find(u => u.id === id) || null;

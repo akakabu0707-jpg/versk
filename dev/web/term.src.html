@@ -313,7 +313,7 @@ function unitEnemy(e) {
 function hud() {
   const h = $("hud");
   tower();
-  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.8.1 試作・数値は仮</span></div>`; return; }
+  if (screen === "title" || !R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>v2.9.0 試作・数値は仮</span></div>`; return; }
   const dn = (DIFFS.find(d => d.id === R.diff) || DIFFS[0]);
   const top = `<span class="loc"><span class="lay">${LAYER[R.stage]}${R.diff && R.diff !== "silver" ? `・${diffName(R.diff, R.asc)}` : ""}</span><span class="map">${esc(MAPS[R.map].name)}</span></span><span class="gold">${R.step >= R.steps ? "ボス" : `${R.step + 1}/${R.steps}`}　銀片 ${R.rub}</span>`;
   if (screen === "battle" && B) {
@@ -580,7 +580,7 @@ function map() {
     statusOp(),
     ...R.nodes.map((n, i) => {
       const label = n.type === "boss" ? "ボス戦" : n.type === "trader" ? `行商人・${TRADER_NAME[n.who]}` : NODE[n.type].name;
-      const sub = n.type === "boss" ? MAPS[R.map].bossName : n.type === "trader" ? TRADERS[n.who] : n.type === "elite" ? "スキル3択+レリック" : NODE[n.type].note;
+      const sub = n.type === "boss" ? MAPS[R.map].bossName : n.type === "trader" ? TRADERS[n.who] : n.type === "elite" ? "スキル3択+レリック2択" : NODE[n.type].note;
       return { label, sub, cls: n.type === "elite" || n.type === "boss" ? "warn" : "", go: () => { R.choose(i); print(`> ${label}`, "sys"); route(); } };
     }),
   ]);
@@ -602,7 +602,7 @@ function reward() {
 }
 // ボス撃破の報酬: レリックを3つから1つ選ぶ(強い代わりに欠点があるものが多い)
 function relicPick() {
-  print("ボス撃破の報酬。レリックを1つ選べ。");
+  print(R.relicKind === "elite" ? "強敵が何かを遺していった。レリックを1つ選べ。" : "ボス撃破の報酬。レリックを1つ選べ。");
   menu("レリックを選ぶ", [statusOp(), { label: "受け取らない", sub: "どれも取らずに進む", go: () => { R.chooseRelic(null); rewardSkill(); } },
     ...R.relicOffer.map((r, i) => ({ label: `◇${relicLabel(r)}`, sub: RELICS[r].desc, go: () => { R.chooseRelic(i); print(`◇レリック「${relicLabel(r)}」を手に入れた。${RELICS[r].desc}`, "heal"); persist(); hud(); rewardSkill(); } }))]);
 }
