@@ -282,7 +282,7 @@ function TURN_END(b) {
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(膏薬)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
     const dm = b.has("anticoag") ? 1.5 : 1;
-    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, Math.round(e.lacerV * dm) + (b.has("bloodCloth") ? 3 : 0), false, false, false, { noArmor: true }); if (b.has("openWound")) e.lacerV += 2; if (e.hp <= 0) continue; }
+    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, Math.round(e.lacerV * dm) + (b.has("bloodCloth") ? 3 : 0) + ((b.vest && b.vest.bleed) || 0), false, false, false, { noArmor: true }); if (b.has("openWound")) e.lacerV += 2; if (e.hp <= 0) continue; }
     if (e.poison > 0) { e.poison--; b.hit({ name: "毒", side: "ally", id: "poison" }, e, Math.round(e.poisonV * dm), false, false, false, { noArmor: true }); }
     if (e.shellIn > 0 && e.hp > 0) { e.shellIn--; if (e.shellIn === 0) { b.say(`${e.shellBy} の狼煙に、石が降った!`, "skill"); b.fx({ k: "shake" }); b.hit({ name: "投石", side: "ally", id: "shell" }, e, e.shellV, false, false, false, { noArmor: true }); } }
   }
@@ -573,7 +573,7 @@ const ENEMIES = {
   mirash: { name: "イェナ", look: "霧の奥に、白い裾だけが見える。", title: "霧の花嫁イェナ", hp: 330, spd: 9, atk: 22, ai: "sniper", aim: "random", boss: true, snipe: 68, far: true, breakAt: 30, coverAfter: true },
   hammerhead:  { name: "ドルヴ", look: "赤く焼けた槌を、片手で提げている。", title: "鐘鋳りドルヴ", hp: 520, spd: 12, atk: 26, ai: "hammerhead", aim: "lowhp", boss: true, hammer: 60 },
   rex:    { name: "歩哨", look: "鎧の胸に「十二」と刻まれている。", title: "十二番目の歩哨", hp: 380, spd: 10, atk: 23, ai: "rex", aim: "random", boss: true, armor: 170, armorRed: 14, nade: 30 },
-  grom:  { name: "点呼係", look: "古い名簿を開き、名を読み上げている。", title: "点呼を取る者", hp: 420, spd: 9, atk: 26, ai: "grom", aim: "lowhp", boss: true },
+  grom:  { name: "隊長", look: "古い名簿を開き、名を読み上げている。", title: "最後の隊長", hp: 420, spd: 9, atk: 26, ai: "grom", aim: "lowhp", boss: true },
   ven:  { name: "モルガ", look: "前掛けが、胸まで赤い。", title: "院長モルガ", hp: 440, spd: 11, atk: 26, ai: "ven", aim: "random", boss: true },
   // ---- v1.7 で追加した通常の敵(18種) ----
   // ステージ1
@@ -1003,7 +1003,7 @@ const ACTIONS = {
   bodyblock: {
     pri: (b, a) => a.actor.side === "enemy" ? 2 : undefined,
     act: (b, u) => { for (const x of b.alive(b.enemies)) if (x !== u) addCut(x, 0.3); b.say(`${u.name} が仲間の盾になった(-30%)`, "warn"); b.fx({ k: "guard", id: u.id }); },
-    show: () => ({ t: "仲間をかばう", l: "このターン、自分以外の敵が受けるダメージ-30%。先に動く", warn: 1 }),
+    show: () => ({ t: "仲間をかばう", l: "このターン、仲間の被ダメ-30%。先に動く", warn: 1 }),
   },
   sermon: {
     act: (b, u) => { for (const x of b.alive(b.enemies)) if (x !== u) x.bonus += 5; b.say(`${u.name} の錫杖が鳴る(仲間+5)`, "warn"); },

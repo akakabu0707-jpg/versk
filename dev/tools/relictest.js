@@ -13,7 +13,7 @@ let ok = 0, ng = 0; const T = (n, c, info = "") => { if (c) ok++; else { ng++; c
 const boss = E.ENCOUNTERS.findIndex(e => e.ids && e.ids.some(id => E.ENEMIES[id] && E.ENEMIES[id].boss));
 const armored = E.ENCOUNTERS.findIndex(e => e.ids && e.ids.some(id => E.ENEMIES[id] && E.ENEMIES[id].armor > 0));
 // 全部の新レリックで、10戦ずつ例外が出ないこと
-const NEW = Object.keys(E.RELICS).slice(60);
+const NEW = Object.keys(E.RELICS).filter(k => k[0] !== "_").slice(60);
 for (const r of NEW) for (let s = 1; s <= 10; s++) { try { run(mk([r], s % E.ENCOUNTERS.length, s), ["全員攻撃", "軽いスキル連打", "守り重視", "溜めて大技"][s % 4]); } catch (e) { T(r + " 例外", false, e.stack.split("\n").slice(0, 3).join(" ")); break; } }
 // 個別
 { const b = run(mk(["rustBlade"], 0, 2)); T("錆びた刃", /出血している\(1ターン\)/.test(logs(b))); }
