@@ -569,7 +569,7 @@ const ENEMIES = {
   deserter:   { name: "脱走兵", look: "番兵の鎧から、紋章が削られている。", hp: 130, spd: 10, atk: 21, ai: "deserter", aim: "random", nade: 30 },
   gguard:  { name: "古参兵", look: "鎧に、繕った跡が幾つもある。", hp: 90, spd: 11, atk: 16, ai: "gguard", aim: "random" },
   borov:    { name: "ヘイム", look: "門の上に、大弩を据えて座っている。", title: "留守居のヘイム", hp: 300, spd: 6, atk: 20, ai: "borov", aim: "random", boss: true, mg: 15 },
-  strak:{ name: "掃く者", look: "柄の黒ずんだ箒を持っている。", title: "石段を掃く者", hp: 280, spd: 10, atk: 22, ai: "strak", aim: "attacker", boss: true, baton: 30 },
+  strak:{ name: "シオン", look: "柄の黒ずんだ箒を持っている。", title: "眠らぬシオン", hp: 280, spd: 10, atk: 22, ai: "strak", aim: "attacker", boss: true, baton: 30 },
   mirash: { name: "イェナ", look: "霧の奥に、白い裾だけが見える。", title: "霧の花嫁イェナ", hp: 330, spd: 9, atk: 22, ai: "sniper", aim: "random", boss: true, snipe: 68, far: true, breakAt: 30, coverAfter: true },
   hammerhead:  { name: "ドルヴ", look: "赤く焼けた槌を、片手で提げている。", title: "鐘鋳りドルヴ", hp: 520, spd: 12, atk: 26, ai: "hammerhead", aim: "lowhp", boss: true, hammer: 60 },
   rex:    { name: "歩哨", look: "鎧の胸に「十二」と刻まれている。", title: "十二番目の歩哨", hp: 380, spd: 10, atk: 23, ai: "rex", aim: "random", boss: true, armor: 170, armorRed: 14, nade: 30 },

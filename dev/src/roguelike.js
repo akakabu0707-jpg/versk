@@ -22,7 +22,7 @@ const CHECKPOINT = [["argus"], ["garrison"], ["garrison", "garrison"]]; // 検�
 const MAPS = {
   harbor:     { name: "巡礼者の野営地", mark: "営", boss: ["zarev", "escort", "escort"], bossName: "最初の巡礼者", intro: "焚き火の跡を、付き人たちが囲んでいる。" },
   mainst:     { name: "崩れ門", mark: "門", boss: ["borov", "escort", "sniper"], bossName: "留守居のヘイム", intro: "崩れた門の上に、人影が座っている。" },
-  oldtown:  { name: "墓標の石段", mark: "段", boss: ["strak", "escort", "escort"], bossName: "石段を掃く者", intro: "石段の上から、何かを掃く音がする。" },
+  oldtown:  { name: "墓標の石段", mark: "段", boss: ["strak", "escort", "escort"], bossName: "眠らぬシオン", intro: "石段の上から、何かを掃く音がする。" },
   northwoods:       { name: "霧の森", mark: "霧", boss: ["mirash", "escort", "escort"], bossName: "霧の花嫁イェナ", intro: "霧の奥で、白いものが揺れている。" },
   plant7:     { name: "古い鋳造所", mark: "炉", boss: ["hammerhead"], bossName: "鐘鋳りドルヴ", intro: "炉の奥で、槌を打つ音が続いている。" },
   ringmall: { name: "環の回廊", mark: "環", boss: ["rex"], bossName: "十二番目の歩哨", intro: "回廊の先から、重い足音が近づいてくる。" },
