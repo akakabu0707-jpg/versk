@@ -481,6 +481,23 @@ const UNLOCKS = [
   U("goggles", "relic", "goggles", "玉座の衛士を通算20体倒す", 20, t => t.obsKills),
   U("ceramic", "relic", "ceramic", "頂に通算4回たどり着く", 4, t => t.clears),
   U("surgeon", "relic", "surgeon", "贖罪で頂にたどり着く", 1, t => t.clearBy.gold ? 1 : 0),
+  // ---- 断罪(v2.10)。ご褒美は新しいレリック(達成するまで出ない) ----
+  U("d_clear0", "relic", "firstCock", "断罪で頂にたどり着く", 1, t => t.ascBest >= 0 ? 1 : 0),
+  U("d_clear3", "relic", "threeSwords", "断罪+3で頂にたどり着く", 1, t => t.ascBest >= 3 ? 1 : 0),
+  U("d_clear6", "relic", "altarAsh", "断罪+6で頂にたどり着く", 1, t => t.ascBest >= 6 ? 1 : 0),
+  U("d_clear9", "relic", "emptyCrown", "断罪+9で頂にたどり着く", 1, t => t.ascBest >= 9 ? 1 : 0),
+  U("d_lisel", "relic", "prayer", "聖歌隊のリセルを倒す", 1, t => t.bossKills.chapel || 0),
+  U("d_eric", "relic", "swiftShoes", "吊るされたエリクを倒す", 1, t => t.bossKills.bridge || 0),
+  U("d_burner", "relic", "foreignBook", "焚書官を倒す", 1, t => t.bossKills.archive || 0),
+  U("d_sin", "relic", "bloodBowl", "罪食いを倒す", 1, t => t.bossKills.altar || 0),
+  U("d_usurper", "relic", "cursedRing", "白き簒奪者アウレルを倒す", 1, t => t.bossKills.exodusW || 0),
+  U("d_giant", "relic", "leadWeight", "礎の巨人を倒す", 1, t => t.bossKills.root || 0),
+  U("d_luca", "relic", "twinBells", "玉座の継ぎ手、双子のルカを倒す", 1, t => t.bossKills.heirs || 0),
+  U("d_agata", "relic", "vengeBell", "鳥葬のアガタを倒す", 1, t => t.bossKills.rookery || 0),
+  U("d_dkills", "relic", "ashIncense", "断罪のボスを通算20回倒す", 20, t => ["chapel", "bridge", "archive", "exodusW", "root", "heirs", "rookery"].reduce((a, k) => a + (t.bossKills[k] || 0), 0)),
+  U("d_vest10", "relic", "leatherBag", "遺物を通算10個手に入れる", 10, t => t.vestGot),
+  U("d_deep10", "relic", "silverSpoon", "深い祈りを通算10回捧げる", 10, t => t.deepN),
+  U("d_vestX", "relic", "alchemyPot", "極の付いた遺物を手に入れる", 1, t => t.vestX),
 ];
 const META_VER = 1;
 // 難易度(名前は仮。シルバーが現在の内容。ゴールド以降は未実装で、解放条件だけ決めてある)
@@ -715,7 +732,8 @@ function metaTotals(m) {
   const c = m.cur || { elites: 0, clear: 0, trueClear: 0, kills: {}, obs: 0 };
   const bossKills = addKills(m.done.bossKills, c.kills);
   return { bossKills, s3Kills: s3Of(bossKills), obsKills: m.done.obsKills + (c.obs || 0),
-    runs: m.done.runs + (m.cur ? 1 : 0), elites: m.done.elites + c.elites, clears: m.done.clears + c.clear, trueClears: m.done.trueClears + c.trueClear, maxBossStage: m.maxBossStage, maxFrags: m.maxFrags, bosses: m.bosses, reached4: !!m.reached4, trueBy: m.trueBy || {}, clearBy: m.clearBy || {} };
+    runs: m.done.runs + (m.cur ? 1 : 0), elites: m.done.elites + c.elites, clears: m.done.clears + c.clear, trueClears: m.done.trueClears + c.trueClear, maxBossStage: m.maxBossStage, maxFrags: m.maxFrags, bosses: m.bosses, reached4: !!m.reached4, trueBy: m.trueBy || {}, clearBy: m.clearBy || {},
+    ascBest: m.ascBest ?? -1, vestGot: m.vestGot || 0, deepN: m.deepN || 0, vestX: m.vestXGot ? 1 : 0 };
 }
 // 出撃時に呼ぶ: 前の周回の記録を合計に繰り入れる
 function metaStart(m, run) {
@@ -742,10 +760,14 @@ function metaSync(m, run) {
   return fresh;
 }
 // 遺物の保管と灰(meta.vest: 遺物の配列、meta.ash: 灰、meta.vestNew: 保管がいっぱいで置き場を待っている遺物、meta.pity: 深い祈りで極が出ていない回数)
+// 実績用の記録(遺物を手に入れた数・極を手に入れたか)
+function vestCount(m, vo) { m.vestGot = (m.vestGot || 0) + 1; if (vestX(vo)) m.vestXGot = true; }
+// 解放の判定だけをする(祭壇など、ランの外で記録が増えたとき用)
+function metaCheck(m) { const t = metaTotals(m), fresh = []; for (const u of UNLOCKS) if (!m.unlocked.includes(u.id) && u.test(t)) { m.unlocked.push(u.id); fresh.push(u); } return fresh; }
 function vestFix(m) { m.vest = (m.vest || []).map(vestFixOne); if (m.vestNew) vestFixOne(m.vestNew); return m; }
 function vestGrant(m, run, rnd) {
   if (run.diff !== "diamond" || m.vestSeed === run.seed) return null;
-  vestFix(m); m.vestSeed = run.seed; const vo = vestOfRun(run, rnd);
+  vestFix(m); m.vestSeed = run.seed; const vo = vestOfRun(run, rnd); vestCount(m, vo);
   if (m.vest.length < VEST_MAX) m.vest.push(vo); else m.vestNew = vo;
   return vo;
 }
@@ -755,13 +777,14 @@ function vestPray(m, id, rnd) {
   vestFix(m); const p = PRAYERS.find(x => x.id === id); if (!p || (m.ash || 0) < p.cost || m.vest.length >= VEST_MAX) return null;
   m.ash -= p.cost; const force = id === "deep" && (m.pity || 0) >= PITY;
   const vo = makeVestige(rnd, rollW(rnd, p.w), force);
-  if (id === "deep") m.pity = vestX(vo) ? 0 : (m.pity || 0) + 1;
+  if (id === "deep") { m.pity = vestX(vo) ? 0 : (m.pity || 0) + 1; m.deepN = (m.deepN || 0) + 1; }
+  vestCount(m, vo);
   m.vest.push(vo); return vo;
 }
 // 灰の使い道: 振り直し(効果を別の効果に)・磨き直し(数値だけ引き直す)・封じ(振り直しで消えないように。1つの遺物に1つ)
 function vestReroll(m, i, j, rnd) {
   vestFix(m); const vo = m.vest[i]; if (!vo || !vo.fx[j] || vo.fx[j].lock || (m.ash || 0) < VEST_COST.reroll) return null;
-  m.ash -= VEST_COST.reroll; const rest = vo.fx.filter((_, q) => q !== j); vo.fx[j] = rollFx(rnd, rest); return vo.fx[j];
+  m.ash -= VEST_COST.reroll; const rest = vo.fx.filter((_, q) => q !== j); vo.fx[j] = rollFx(rnd, rest); if (vestX(vo)) m.vestXGot = true; return vo.fx[j];
 }
 function vestPolish(m, i, j, rnd) {
   vestFix(m); const vo = m.vest[i], x = vo && vo.fx[j]; if (!x || (m.ash || 0) < VEST_COST.polish) return null; const f = VEST_FX[x.k]; if (f.max <= f.min) return null;
