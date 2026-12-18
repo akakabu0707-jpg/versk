@@ -282,7 +282,7 @@ function TURN_END(b) {
   for (const u of b.alive(b.party)) if (u.regen > 0) { u.regen--; const h = b.heal(u, u.regenV); if (h > 0) { b.say(`${u.name} のHP+${h}(膏薬)`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } }
   for (const e of b.alive(b.enemies)) {
     const dm = b.has("anticoag") ? 1.5 : 1;
-    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, Math.round(e.lacerV * dm) + (b.has("bloodCloth") ? 3 : 0) + ((b.vest && b.vest.bleed) || 0), false, false, false, { noArmor: true }); if (b.has("openWound")) e.lacerV += 2; if (e.hp <= 0) continue; }
+    if (e.lacer > 0) { e.lacer--; b.hit({ name: "出血", side: "ally", id: "lacer" }, e, Math.round(e.lacerV * dm) + (b.has("bloodCloth") ? 4 : 0) + ((b.vest && b.vest.bleed) || 0), false, false, false, { noArmor: true }); if (b.has("openWound")) e.lacerV += 2; if (e.hp <= 0) continue; }
     if (e.poison > 0) { e.poison--; b.hit({ name: "毒", side: "ally", id: "poison" }, e, Math.round(e.poisonV * dm), false, false, false, { noArmor: true }); }
     if (e.shellIn > 0 && e.hp > 0) { e.shellIn--; if (e.shellIn === 0) { b.say(`${e.shellBy} の狼煙に、石が降った!`, "skill"); b.fx({ k: "shake" }); b.hit({ name: "投石", side: "ally", id: "shell" }, e, e.shellV, false, false, false, { noArmor: true }); } }
   }
@@ -446,28 +446,28 @@ const RELICS = {
   contract:  { name: "血判状", desc: "戦闘で得る銀片2倍、ただし行商人の価格+50%" },
   // ---- v2.3 で追加(40個) ----
   // よく出る
-  rustBlade:  { name: "錆びた刃", desc: "通常攻撃が当たった敵を出血させる(1ターン、5ダメージ)",
-    on: { afterHit: (b, c) => { if (c.basic && c.src.side === "ally" && c.src.max && c.victim.side === "enemy" && c.victim.hp > 0) bleedE(b, c.victim, 1, 5); } } },
-  bloodBowl:  { name: "瀉血の器", desc: "出血している敵が倒れると、味方全員のHP+5",
-    on: { enemyDown: (b, c) => { if (!(c.victim.lacer > 0 || (c.src && c.src.id === "lacer"))) return; for (const u of b.alive(b.party)) { const h = b.heal(u, 5, true); if (h) b.fx({ k: "heal", id: u.id, hp: u.hp }); } b.say("瀉血の器: 全員のHP+5", "heal"); } } },
-  inkpot:     { name: "墨壺", desc: "印の効果+10%", mod: { markV: v => v + 10 } },
-  banner:     { name: "標旗", desc: "ボス戦の開始時、ボスに印(被ダメ+25%、2ターン)",
-    on: { afterPlan: b => { if (b.turn !== 1) return; for (const e of b.alive(b.enemies)) if (e.boss) { e.mark = Math.max(e.mark || 0, 2); e.markV = Math.max(e.markV || 0, 25); b.say(`標旗: ${e.name} に印`, "skill"); } } } },
+  rustBlade:  { name: "錆びた刃", desc: "通常攻撃が当たった敵を出血させる(1ターン、7ダメージ)",
+    on: { afterHit: (b, c) => { if (c.basic && c.src.side === "ally" && c.src.max && c.victim.side === "enemy" && c.victim.hp > 0) bleedE(b, c.victim, 1, 7); } } },
+  bloodBowl:  { name: "瀉血の器", desc: "出血している敵が倒れると、味方全員のHP+8",
+    on: { enemyDown: (b, c) => { if (!(c.victim.lacer > 0 || (c.src && c.src.id === "lacer"))) return; for (const u of b.alive(b.party)) { const h = b.heal(u, 8, true); if (h) b.fx({ k: "heal", id: u.id, hp: u.hp }); } b.say("瀉血の器: 全員のHP+8", "heal"); } } },
+  inkpot:     { name: "墨壺", desc: "印の効果+15%", mod: { markV: v => v + 15 } },
+  banner:     { name: "標旗", desc: "ボス戦の開始時、ボスに印(被ダメ+30%、2ターン)",
+    on: { afterPlan: b => { if (b.turn !== 1) return; for (const e of b.alive(b.enemies)) if (e.boss) { e.mark = Math.max(e.mark || 0, 2); e.markV = Math.max(e.markV || 0, 30); b.say(`標旗: ${e.name} に印`, "skill"); } } } },
   studGlove:  { name: "鉄鋲の籠手", desc: "反撃(返し刃・棘の盾・報いの鐘)のダメージ+10", mod: { counterDmg: v => v + 10 } },
-  oldShield:  { name: "古い盾", desc: "ガードしたキャラは、次のターンの被ダメ-15%", on: { afterGuard: (b, u) => { addCutNext(u, 0.15); } } },
+  oldShield:  { name: "古い盾", desc: "ガードしたキャラは、次のターンの被ダメ-20%", on: { afterGuard: (b, u) => { addCutNext(u, 0.2); } } },
   waterJar:   { name: "水瓶", desc: "AP最大値+1", mod: { apMax: v => v + 1 } },
   swiftShoes: { name: "早足の靴", desc: "1ターン目は、味方全員が敵より先に動く", mod: { allyFirst: (v, b, c) => v || c.turn === 1 } },
   leatherBag: { name: "革の鞄", desc: "消耗品を持てる数+1" },
   wornPurse:  { name: "擦り切れた財布", desc: "行商人の消耗品が30%安くなる" },
-  prayer:     { name: "祈りの言葉", desc: "戦闘開始時、全員のHP+5",
-    on: { afterPlan: b => { if (b.turn !== 1) return; let n = 0; for (const u of b.alive(b.party)) { const h = b.heal(u, 5, true); if (h) { n++; b.fx({ k: "heal", id: u.id, hp: u.hp }); } } if (n) b.say("祈りの言葉: 全員のHP+5", "heal"); } } },
-  beastFang:  { name: "獣の牙", desc: "敵を倒した味方のHP+3",
-    on: { enemyDown: (b, c) => { const u = c.src; if (u && u.side === "ally" && u.max && u.hp > 0) { const h = b.heal(u, 3, true); if (h) { b.say(`獣の牙: ${u.name} のHP+${h}`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } } } } },
-  lamp:       { name: "灯明", desc: "敵の動きがすべて見えているターンは、与ダメ+10%", mod: { dmgOut: (v, b, c) => b.reveal && c.src.side === "ally" && c.src.max ? v * 1.1 : v } },
-  foundCoin:  { name: "拾った銀貨", desc: "戦闘で得る銀片+10%" },
+  prayer:     { name: "祈りの言葉", desc: "戦闘開始時、全員のHP+8",
+    on: { afterPlan: b => { if (b.turn !== 1) return; let n = 0; for (const u of b.alive(b.party)) { const h = b.heal(u, 8, true); if (h) { n++; b.fx({ k: "heal", id: u.id, hp: u.hp }); } } if (n) b.say("祈りの言葉: 全員のHP+8", "heal"); } } },
+  beastFang:  { name: "獣の牙", desc: "敵を倒した味方のHP+5",
+    on: { enemyDown: (b, c) => { const u = c.src; if (u && u.side === "ally" && u.max && u.hp > 0) { const h = b.heal(u, 5, true); if (h) { b.say(`獣の牙: ${u.name} のHP+${h}`, "heal"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } } } } },
+  lamp:       { name: "灯明", desc: "敵の動きがすべて見えているターンは、与ダメ+15%", mod: { dmgOut: (v, b, c) => b.reveal && c.src.side === "ally" && c.src.max ? v * 1.15 : v } },
+  foundCoin:  { name: "拾った銀貨", desc: "戦闘で得る銀片+20%" },
   // ときどき出る
   bloodPool:  { name: "血溜まり", desc: "出血している敵への与ダメ+20%", mod: { dmgOut: (v, b, c) => c.src.max && c.victim.lacer > 0 ? v * 1.2 : v } },
-  bloodCloth: { name: "血染めの布", desc: "敵の出血ダメージ+3" },
+  bloodCloth: { name: "血染めの布", desc: "敵の出血ダメージ+4" },
   huntMark:   { name: "狩人の目印", desc: "付けた印が1ターン長く続く",
     mod: { markDec: (v, b, c) => { if (c.e.markX) return v; c.e.markX = 1; return 0; } } },
   saucer:     { name: "受け皿", desc: "庇う・盾・城壁で攻撃を肩代わりすると、AP+1(1ターンに1回)",
@@ -478,14 +478,14 @@ const RELICS = {
     on: { afterPlan: b => { b.stoneOn = b.ap >= 5; }, afterSkill: b => { b.stoneOn = false; } },
     mod: { dmgOut: (v, b, c) => b.stoneOn && b.curSkill && c.src.max ? v * 1.3 : v } },
   hawkFeather:{ name: "鷹の羽", desc: "【先制】のスキルの与ダメ+25%", mod: { dmgOut: (v, b, c) => b.curSkill && b.curSkill.pri > 0 && c.src.max ? v * 1.25 : v } },
-  shadowCloak:{ name: "影の外套", desc: "敵より先に動いた味方は、そのターンの被ダメ-20%",
-    on: { allyEarly: (b, u) => { u.earlyT = b.turn; } }, mod: { dmgIn: (v, b, c) => c.victim.earlyT === b.turn ? v * 0.8 : v } },
+  shadowCloak:{ name: "影の外套", desc: "敵より先に動いた味方は、そのターンの被ダメ-25%",
+    on: { allyEarly: (b, u) => { u.earlyT = b.turn; } }, mod: { dmgIn: (v, b, c) => c.victim.earlyT === b.turn ? v * 0.75 : v } },
   silverSpoon:{ name: "銀の匙", desc: "消耗品の回復量とダメージ+50%",
     mod: { healAmt: (v, b, c) => c.fromItem ? v * 1.5 : v, dmgOut: (v, b, c) => c.src.id === "item" ? v * 1.5 : v } },
   foreignBook:{ name: "異国の書", desc: "他ロールのスキルのAP-1(最低1)" },
-  motley:     { name: "寄せ集めの旗", desc: "3つ以上のロールがそろっていると、全員の被ダメ-8%",
-    mod: { dmgIn: (v, b) => new Set(b.alive(b.party).map(u => u.cls)).size >= 3 ? v * 0.92 : v } },
-  ironWedge:  { name: "鉄の楔", desc: "通常攻撃で削る装甲+5", mod: { armorRed: v => v + 5 } },
+  motley:     { name: "寄せ集めの旗", desc: "3つ以上のロールがそろっていると、全員の被ダメ-12%",
+    mod: { dmgIn: (v, b) => new Set(b.alive(b.party).map(u => u.cls)).size >= 3 ? v * 0.88 : v } },
+  ironWedge:  { name: "鉄の楔", desc: "通常攻撃で削る装甲+8", mod: { armorRed: v => v + 8 } },
   shroud:     { name: "死に装束", desc: "HPが25%以下の味方は、被ダメ-30%", mod: { dmgIn: (v, b, c) => c.victim.max && c.victim.hp <= c.victim.max * 0.25 ? v * 0.7 : v } },
   // まれに出る
   openWound:  { name: "開いた傷口", desc: "敵の出血は、ターンを重ねるごとに2ずつ強くなる" },

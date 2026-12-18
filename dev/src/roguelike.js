@@ -36,11 +36,11 @@ Object.assign(MAPS, {
   chapel:   { only: "diamond", name: "崩れ礼拝堂", mark: "堂", boss: ["lisel", "choir", "choir"], bossName: "聖歌隊のリセル", intro: "崩れた天井の下で、歌が続いている。" },
   bridge:   { only: "diamond", name: "吊り橋の宿場", mark: "橋", boss: ["eric"], bossName: "吊るされたエリク", intro: "吊り橋の下に、誰かがぶら下がっている。" },
   archive:  { only: "diamond", name: "凍った書庫", mark: "書", boss: ["burner", "scribe"], bossName: "焚書官", intro: "書庫の奥から、紙の焼ける匂いがする。" },
-  altar:    { only: ["gold", "diamond"], name: "空の聖餐台", mark: "餐", boss: ["sinEater"], bossName: "罪食い", intro: "聖餐台の上で、何かが食べている。" },
+  altar:    { only: ["gold", "diamond"], name: "玉座の前庭", mark: "座", boss: ["sinEater"], bossName: "罪食い", intro: "聖餐台の上で、何かが食べている。" },
   exodusW:  { only: "diamond", name: "玉座の前庭", mark: "座", boss: ["usurper", "shieldW", "gunnerW"], bossName: "白き簒奪者アウレル", intro: "玉座の前で、白い髪の男が冠を被っている。" },
-  root:     { only: "diamond", name: "天梯の根", mark: "根", boss: ["giant"], bossName: "礎の巨人", intro: "階段の根元が、息をしている。" },
-  heirs:    { only: "diamond", name: "継承の間", mark: "継", boss: ["lucaW", "lucaB"], bossName: "玉座の継ぎ手、双子のルカ", intro: "空の玉座の両脇に、同じ顔が二つ立っている。" },
-  rookery:  { only: "diamond", name: "鳥の塔", mark: "鳥", boss: ["agata", "crow"], bossName: "鳥葬のアガタ", intro: "塔の上で、鳥の群れが何かをついばんでいる。" },
+  root:     { only: "diamond", name: "玉座の前庭", mark: "座", boss: ["giant"], bossName: "礎の巨人", intro: "階段の根元が、息をしている。" },
+  heirs:    { only: "diamond", name: "玉座の前庭", mark: "座", boss: ["lucaW", "lucaB"], bossName: "玉座の継ぎ手、双子のルカ", intro: "空の玉座の両脇に、同じ顔が二つ立っている。" },
+  rookery:  { only: "diamond", name: "玉座の前庭", mark: "座", boss: ["agata", "crow"], bossName: "鳥葬のアガタ", intro: "塔の上で、鳥の群れが何かをついばんでいる。" },
 });
 const STAGES = [
   { maps: ["harbor", "mainst", "oldtown", "chapel"], scale: { hp: 1, atk: 1 }, steps: RUN_STEPS,
@@ -227,7 +227,7 @@ class Run {
     const sl = b.enemies.filter(e => e.loot && e.hp <= 0 && !e.escaped).reduce((x, e) => x + e.loot, 0); // 密輸人などを倒した分
     if (sl) { rub += sl; }
     if (this.has("lootbag")) rub = Math.round(rub * 1.3);
-    if (this.has("foundCoin")) rub = Math.round(rub * 1.1);
+    if (this.has("foundCoin")) rub = Math.round(rub * 1.2);
     if (this.has("coins")) rub += 15;
     if (this.has("contract")) rub *= 2;
     const loot = [];
@@ -337,7 +337,7 @@ class Run {
   openTrader(who = "Galt") {
     const goods = [], it = k => goods.push({ kind: "item", item: k, price: ITEMS[k].price });
     if (who === "Galt") {
-      it("grenade"); it(this.pick(["poisonVial", "bengara", "whistle"]));
+      it("grenade"); it("grenade"); it(this.pick(["poisonVial", "bengara", "whistle"]));
       const offer = this.skillOffer();
       for (const o of offer.slice(0, 2)) goods.push({ kind: "skill", u: o.u, s: o.s, price: 130 });
       goods.push({ kind: "upgrade", price: 90 });
