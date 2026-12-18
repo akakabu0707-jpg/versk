@@ -28,24 +28,35 @@ const MAPS = {
   ringmall: { name: "環の回廊", mark: "環", boss: ["rex"], bossName: "十二番目の歩哨", intro: "回廊の先から、重い足音が近づいてくる。" },
   northcape:   { name: "風鳴りの岬", mark: "岬", boss: ["rook", "mortar", "kestrel"], bossName: "三人の弔い人", intro: "風の中に、三つの喪服が立っている。1人倒すと、残りが激昂する。" },
   oldbase:     { name: "見張り砦", mark: "砦", boss: ["grom", "gguard", "gguard", "gguard"], bossName: "最後の隊長", intro: "砦の中庭で、誰かが名を読み上げている。" },
-  exodus:     { name: "玉座の前庭", mark: "座", boss: ["vorne", "shieldman", "gunner"], bossName: "頂のアウレル", intro: "玉座の前で、白い髪の男が待っている。部下が倒れると、本人が前に出てくる。" },
+  exodus:     { only: ["silver"], name: "玉座の前庭", mark: "座", boss: ["vorne", "shieldman", "gunner"], bossName: "頂のアウレル", intro: "玉座の前で、白い髪の男が待っている。部下が倒れると、本人が前に出てくる。" },
   lakeside:   { name: "白い湖の療養院", mark: "湖", boss: ["ven", "escort", "escort"], bossName: "院長モルガ", intro: "療養院の廊下に、薬の匂いが満ちている。手下を治療しながら戦う。" },
 };
+// v2.8: 断罪だけの4体目(各層)と、第四層のボス候補(巡礼=アウレル、贖罪=罪食い、断罪=5体から抽選)
+Object.assign(MAPS, {
+  chapel:   { only: "diamond", name: "崩れ礼拝堂", mark: "堂", boss: ["lisel", "choir", "choir"], bossName: "聖歌隊のリセル", intro: "崩れた天井の下で、歌が続いている。" },
+  bridge:   { only: "diamond", name: "吊り橋の宿場", mark: "橋", boss: ["eric"], bossName: "吊るされたエリク", intro: "吊り橋の下に、誰かがぶら下がっている。" },
+  archive:  { only: "diamond", name: "凍った書庫", mark: "書", boss: ["burner", "scribe"], bossName: "焚書官", intro: "書庫の奥から、紙の焼ける匂いがする。" },
+  altar:    { only: ["gold", "diamond"], name: "空の聖餐台", mark: "餐", boss: ["sinEater"], bossName: "罪食い", intro: "聖餐台の上で、何かが食べている。" },
+  exodusW:  { only: "diamond", name: "玉座の前庭", mark: "座", boss: ["usurper", "shieldW", "gunnerW"], bossName: "白き簒奪者アウレル", intro: "玉座の前で、白い髪の男が冠を被っている。" },
+  root:     { only: "diamond", name: "天梯の根", mark: "根", boss: ["giant"], bossName: "礎の巨人", intro: "階段の根元が、息をしている。" },
+  heirs:    { only: "diamond", name: "継承の間", mark: "継", boss: ["lucaW", "lucaB"], bossName: "玉座の継ぎ手、双子のルカ", intro: "空の玉座の両脇に、同じ顔が二つ立っている。" },
+  rookery:  { only: "diamond", name: "鳥の塔", mark: "鳥", boss: ["agata", "crow"], bossName: "鳥葬のアガタ", intro: "塔の上で、鳥の群れが何かをついばんでいる。" },
+});
 const STAGES = [
-  { maps: ["harbor", "mainst", "oldtown"], scale: { hp: 1, atk: 1 }, steps: RUN_STEPS,
+  { maps: ["harbor", "mainst", "oldtown", "chapel"], scale: { hp: 1, atk: 1 }, steps: RUN_STEPS,
     early: [["strayW"], ["strayW", "strayW"], ["strayS"], ["dog"], ["looter"], ["strayW", "dog"]],
     late: [["strayT", "strayT", "strayT"], ["stray"], ["strayS", "vet"], ["sniper", "strayW"], ["thrower", "strayW"], ["brute", "strayT"], ["smedic", "strayS"], ["lookout", "strayW", "dog"]],
     elite: [["argus", "argus"], ["argusH"], ["argus", "sniper"], ["brute", "argus"], ["argus", "smedic"]] },
-  { maps: ["northwoods", "plant7", "ringmall"], scale: { hp: 1.22, atk: 1.12 }, steps: RUN_STEPS,
+  { maps: ["northwoods", "plant7", "ringmall", "bridge"], scale: { hp: 1.22, atk: 1.12 }, steps: RUN_STEPS,
     early: [["volk"], ["strayS", "strayS"], ["zealot"], ["grenadier"], ["jammer", "strayW"], ["smuggler"], ["dog", "dog", "looter"]],
     late: [["volk", "strayW"], ["zealot", "zealot"], ["argus", "volk"], ["sniper", "volk"], ["strayT", "strayT", "vet"], ["preacher", "zealot"], ["trapper", "volk"], ["bomber", "volk"], ["grenadier", "strayS"], ["jammer", "zealot"]],
     elite: [["volk", "volk"], ["argusH", "strayS"], ["zealot", "zealot", "zealot"], ["preacher", "zealot", "strayW"], ["grenadier", "volk"], ["bomber", "trapper", "strayS"]] },
-  { maps: ["northcape", "oldbase", "lakeside"], scale: { hp: 1.42, atk: 1.24 }, steps: RUN_STEPS,
+  { maps: ["northcape", "oldbase", "lakeside", "archive"], scale: { hp: 1.42, atk: 1.24 }, steps: RUN_STEPS,
     early: [["garrison"], ["deserter"], ["volk", "strayS"], ["sapper"], ["hunter"], ["gmedic", "strayS"]],
     late: [["garrison", "strayS"], ["deserter", "deserter"], ["volk", "argus"], ["zealot", "zealot"], ["garrison", "sniper"], ["riot", "deserter"], ["gmedic", "garrison"], ["hunter", "sniper"], ["sapper", "deserter"], ["bomber", "garrison"]],
     elite: [["garrison", "garrison"], ["deserter", "deserter", "strayS"], ["argusH", "sniper"], ["riot", "gmedic", "strayS"], ["hunter", "hunter", "sapper"]] },
   // ステージ4(隠し): 断片が3つ揃ったときだけ進める。短い(4地点)代わりに敵は全員OBSIDIAN
-  { maps: ["exodus"], scale: { hp: 1.7, atk: 1.5 }, steps: 4, secret: true,
+  { maps: ["exodus", "altar", "exodusW", "root", "heirs", "rookery"], scale: { hp: 1.7, atk: 1.5 }, steps: 4, secret: true,
     early: [["obsOp", "obsBr"], ["obsBr", "garrison"], ["obsMk", "obsOp"], ["obsCtrl", "obsOp"], ["sentry", "obsBr"]],
     late: [["obsMk", "obsOp", "obsBr"], ["obsOp", "obsOp", "obsMk"], ["obsBr", "obsBr", "obsMk"], ["obsCtrl", "obsMk", "obsOp"], ["sentry", "obsOp", "obsBr"]],
     elite: [["obsOp", "obsBr", "obsMk"], ["obsOp", "obsOp", "obsBr"], ["sentry", "obsCtrl", "obsOp"]] },
@@ -114,7 +125,7 @@ class Run {
     return m;
   }
   // その層で出るマップ(=ボス)の候補。only を持つマップは、その難易度のときだけ候補に入る
-  stageMaps(st) { return STAGES[st - 1].maps.filter(k => !MAPS[k].only || MAPS[k].only === this.diff); }
+  stageMaps(st) { return STAGES[st - 1].maps.filter(k => { const o = MAPS[k].only; return !o || (Array.isArray(o) ? o.includes(this.diff) : o === this.diff); }); }
   has(r) { return (this.relics || []).includes(r); }
   relicPool(tiers) { return Object.keys(RELICS).filter(r => r[0] !== "_" && !this.relics.includes(r) && !(this.lockedRelics || []).includes(r) && (!tiers || tiers.includes(RELICS[r].tier))); }
   // レア度を引いてから、その格のレリックを1つ(格が空なら別の格へ)。w: {c,u,r} の重み

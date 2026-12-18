@@ -608,8 +608,23 @@ const ENEMIES = {
   shieldman: { name: "盾持ち", look: "黒い大盾に、無数の傷がある。", obs: true, hp: 220, spd: 7, atk: 18, ai: "shieldman", aim: "random", guardOf: "vorne", armor: 70, armorRed: 12 },
   gunner:    { name: "据え弩", look: "地に据えた大弩。巻き上げの音がする。", obs: true, hp: 180, spd: 11, atk: 20, ai: "gunner", aim: "random" },
   // The Hounds: 3人組のボス。squad が同じ仲間が倒れると、残りが激昂する
-  rook:    { name: "ルカ", look: "揃いの喪服。顔に灰を塗っている。", title: "三人の弔い人", hp: 180, spd: 11, atk: 18, ai: "rook", aim: "lowhp", boss: true, squad: "hounds" },
+  rook:    { name: "セト", look: "揃いの喪服。顔に灰を塗っている。", title: "三人の弔い人", hp: 180, spd: 11, atk: 18, ai: "rook", aim: "lowhp", boss: true, squad: "hounds" },
   mortar:  { name: "ボズ", look: "揃いの喪服。顔に灰を塗っている。", title: "三人の弔い人", hp: 140, spd: 8, atk: 18, ai: "mortar", aim: "random", boss: true, squad: "hounds", nade: 26 },
+  // ---- v2.8 で追加したボス(断罪の4体目・ラスボス候補、贖罪のラスボス) ----
+  lisel:    { name: "リセル", look: "白い聖歌服。口元だけが動いている。", title: "聖歌隊のリセル", hp: 300, spd: 9, atk: 22, ai: "lisel", aim: "random", boss: true },
+  choir:    { name: "聖歌隊員", look: "目を閉じたまま歌っている。", hp: 60, spd: 12, atk: 9, ai: "choir", aim: "random" },
+  eric:     { name: "エリク", look: "縄の先で、ゆっくり揺れている。", title: "吊るされたエリク", hp: 600, spd: 11, atk: 28, ai: "eric", aim: "random", boss: true },
+  burner:   { name: "焚書官", look: "煤けた手袋で、本を火にくべている。", title: "焚書官", hp: 450, spd: 9, atk: 24, ai: "burner", aim: "random", boss: true, armor: 40, armorRed: 10 },
+  scribe:   { name: "写字生", look: "焼ける前の頁を、震える手で写している。", hp: 110, spd: 13, atk: 10, ai: "scribe", aim: "random" },
+  sinEater: { name: "罪食い", look: "口の周りが、灰で黒い。", title: "罪食い", hp: 760, spd: 9, atk: 28, ai: "sinEater", aim: "random", boss: true },
+  usurper:  { name: "アウレル", look: "白い髪の上に、誰のものでもない冠。", title: "白き簒奪者アウレル", hp: 520, spd: 11, atk: 26, ai: "usurper", aim: "attacker", boss: true, art: 90, armor: 90, armorRed: 12 },
+  shieldW:  { name: "近衛", look: "白い大盾に、冠の紋が刻まれている。", obs: true, hp: 230, spd: 7, atk: 19, ai: "shieldman", aim: "random", guardOf: "usurper", armor: 70, armorRed: 12 },
+  gunnerW:  { name: "白い弩", look: "白く塗られた大弩。", obs: true, hp: 180, spd: 11, atk: 21, ai: "gunner", aim: "random" },
+  giant:    { name: "巨人", look: "天梯の一段目が、その背に載っている。", title: "礎の巨人", hp: 1000, spd: 2, atk: 30, ai: "giant", aim: "random", boss: true, armor: 110, armorRed: 15 },
+  lucaW:    { name: "白いルカ", look: "黒いルカと、同じ顔をしている。", title: "玉座の継ぎ手、双子のルカ", hp: 300, spd: 12, atk: 24, ai: "luca", aim: "random", boss: true, twin: "lucaB" },
+  lucaB:    { name: "黒いルカ", look: "白いルカと、同じ顔をしている。", title: "玉座の継ぎ手、双子のルカ", hp: 300, spd: 10, atk: 24, ai: "luca", aim: "lowhp", boss: true, twin: "lucaW" },
+  agata:    { name: "アガタ", look: "肩にも頭にも、鳥が止まっている。", title: "鳥葬のアガタ", hp: 480, spd: 10, atk: 25, ai: "agata", aim: "random", boss: true },
+  crow:     { name: "啄み鳥", look: "目が、こちらを数えている。", hp: 45, spd: 15, atk: 9, ai: "crow", aim: "lowhp" },
   kestrel: { name: "キリ", look: "揃いの喪服。顔に灰を塗っている。", title: "三人の弔い人", hp: 120, spd: 9, atk: 18, ai: "sniper", aim: "random", boss: true, squad: "hounds", snipe: 48, far: true, breakAt: 25 },
 };
 // ステージ補正(連戦で雑魚を強くする)。敵の値のうち攻撃力に比例するものも一緒に伸ばす
@@ -617,7 +632,7 @@ function scaleEnemy(d0, sc) {
   return { ...d0, hp: Math.round(d0.hp * sc.hp), atk: Math.round(d0.atk * sc.atk), nade: d0.nade && Math.round(d0.nade * sc.atk), snipe: d0.snipe && Math.round(d0.snipe * sc.atk) };
 }
 // 敵や戦闘が覚えている「誰か」への参照。複製・保存のときに付け替える
-const ENEMY_REFS = ["gpT", "aimT", "batT", "rushT", "artT", "tauntTo"];
+const ENEMY_REFS = ["gpT", "aimT", "batT", "rushT", "artT", "tauntTo", "reviveOf"];
 const BATTLE_REFS = ["orderT", "raidT"];
 
 // 同じ squad の仲間が倒れたら激昂する(攻撃+5、グレネードの威力+4)
@@ -810,13 +825,201 @@ const ENEMY_AI = {
     if (r < 0.6 && b.alive(b.enemies).some(x => x !== e)) return { actor: e, kind: "stimG" };
     return h.shoot();
   } },
+  // ---- v2.8 のボス ----
+  // 聖歌隊のリセル: 聖歌隊員が歌うたびに「讃歌」が溜まり、3ターンごとの高い声(全体)が強くなる。隊員がいなくなると自分で歌う
+  choir: { plan: (b, e) => ({ actor: e, kind: "sing" }) },
+  lisel: { plan: (b, e, t, h) => {
+    e.cycle++; const solo = !b.alive(b.enemies).some(x => x.ai === "choir");
+    if (e.cycle % 3 === 0) return { actor: e, kind: "highNote" };
+    if (solo) return { actor: e, kind: "sing", self: true };
+    return h.shoot();
+  }, endTurn: (b, e) => { if (!e.recalled && e.hp < e.max * 0.5) { e.recalled = true; spawnE(b, "choir", "聖歌隊員(戻)"); b.say("聖歌隊員が戻ってきた", "warn"); } } },
+  // 吊るされたエリク: 縄で揺れて、近づくターン(被ダメ+25%・蹴り)と遠ざかるターン(被ダメ半減・縄で封じる)を繰り返す。HPが4割を切ると縄が切れて落ちる
+  eric: { plan: (b, e, t, h) => {
+    e.exposed = false;
+    if (!e.fallen && e.hp < e.max * 0.5) { e.fallen = true; return { actor: e, kind: "ropeSnap" }; }
+    if (e.fallen) { e.exposed = true; return { actor: e, kind: "dtap", target: t }; }
+    e.cycle++;
+    if (e.cycle % 2 === 1) return [{ actor: e, kind: "swingFar" }, { actor: e, kind: "noose", target: t }];
+    e.exposed = true; return { actor: e, kind: "kick", target: t };
+  } },
+  // 焚書官: 本を焼いてスキルを封じ、火を広げる。4ターン目から書庫に火が回り、毎ターン全員が焼かれる。写字生は焚書官の傷を写して直す
+  scribe: { plan: (b, e, t, h) => { const bo = b.alive(b.enemies).find(x => x.ai === "burner"); return bo && bo.hp < bo.max - 30 && b.rand() < 0.7 ? { actor: e, kind: "copy", target: bo } : h.shoot(); } },
+  burner: { plan: (b, e, t, h) => {
+    if (!e.allBurnt && e.hp < e.max * 0.5) { e.allBurnt = true; e.burnNext = true; return { actor: e, kind: "burnAll_prep" }; }
+    if (e.burnNext) { e.burnNext = false; return { actor: e, kind: "burnAll" }; }
+    e.cycle++;
+    const al = b.alive(b.foes(e)).filter(u => !u.lockNext);
+    if (e.cycle % 2 === 1 && al.length) return { actor: e, kind: "burnBook", target: b.pick(al) };
+    return h.shoot();
+  }, endTurn: (b, e) => {
+    if (b.turn < 4) { if (b.turn === 3) b.say("書庫の奥で、火が棚を移り始めた", "warn"); return; }
+    const d = 4 + 2 * (b.turn - 4); b.say(`書庫の火が回る(全員に${d})`, "warn");
+    for (const u of b.alive(b.party)) b.hit({ name: "火", side: "enemy", id: "fire" }, u, d, false, false, false, { noArmor: true });
+  } },
+  // 罪食い: 味方がスキルを使うたびに罪が溜まる。3ターンごとの贖い(全体)は罪の数だけ重くなり、罪は消える。ほかのターンは噛みついて血を啜る
+  sinEater: { plan: (b, e, t, h) => {
+    e.cycle++;
+    if (e.cycle % 3 === 0) return { actor: e, kind: "atone" };
+    return b.rand() < 0.7 ? { actor: e, kind: "devour", target: t } : h.shoot();
+  }, endTurn: (b, e) => { const n = b.stats.skills - (e.skSeen || 0); e.skSeen = b.stats.skills; if (n > 0) { e.sins = (e.sins || 0) + n * (e.hp < e.max * 0.5 ? 2 : 1); b.say(`罪食いの罪が溜まる(${e.sins})`, "warn"); } } },
+  // 白き簒奪者アウレル: 近衛と白い弩を従える。2ターンおきに味方の強化と守りを奪って自分の力にする。部下が倒れると前に出て、投石の合図と冠の一撃
+  usurper: { plan: (b, e, t, h) => {
+    e.cycle++;
+    const subs = b.alive(b.enemies).filter(x => x !== e);
+    if (e.cycle % 3 === 0) return { actor: e, kind: "usurp" };
+    if (subs.length) { if (e.cycle % 2 === 1) { const g = subs.find(x => x.ai === "gunner") || subs[0]; return { actor: e, kind: "empower", target: g }; } return h.shoot(); }
+    if (e.artIn === 1) { e.artIn = 0; const x = e.artT; e.artT = null; return { actor: e, kind: "art_strike", target: x && x.hp > 0 ? x : t }; }
+    if (!e.artIn) { e.artT = t; e.artIn = 1; return [{ actor: e, kind: "art_call", target: t }, { ...h.shoot(), heavy: true }]; }
+    return h.shoot();
+  } },
+  // 礎の巨人: 遅いが重い。踏みしめる→段を持ち上げる→天梯を叩く(全体・次のターンAP-2)の3拍子。叩いた後は膝をついて隙だらけ。HPが半分を切ると2拍子になる
+  giant: { plan: (b, e, t, h) => {
+    e.exposed = false;
+    if (e.knee) { e.knee = false; e.exposed = true; return { actor: e, kind: "kneel" }; }
+    e.cycle++; const fast = e.hp < e.max * 0.5, c = fast ? e.cycle % 2 : e.cycle % 3;
+    if (c === 0) { e.knee = true; return { actor: e, kind: "stairSmash" }; }
+    if ((fast && c === 1) || (!fast && c === 2)) return { actor: e, kind: "stairLift" };
+    return { actor: e, kind: "stomp", target: t };
+  } },
+  // 双子のルカ: 片方が守り、片方が攻めるのを毎ターン入れ替える。片方が倒れると、残った方が2ターンかけて呼び戻す
+  luca: { onFriendDown: (b, e, v) => { if (v.ai === "luca" && v !== e && !v.revived) { e.reviveT = 2; e.reviveOf = v; b.say(`${e.name} が ${v.name} の名を呼んだ`, "warn"); } },
+    plan: (b, e, t, h) => {
+      if (e.reviveOf && e.reviveOf.hp <= 0) { e.reviveT--; if (e.reviveT <= 0) { const v = e.reviveOf; e.reviveOf = null; return { actor: e, kind: "inherit", target: v }; } return { actor: e, kind: "callName", n: e.reviveT }; }
+      e.reviveOf = null;
+      const pair = b.alive(b.enemies).find(x => x.ai === "luca" && x !== e);
+      const atk = !pair || (b.turn % 2 === 0) === (e.twin === "lucaB");
+      if (!atk) return b.rand() < 0.6 ? { actor: e, kind: "twinGuard", target: pair } : h.shoot();
+      return b.rand() < 0.5 ? { actor: e, kind: "dtap", target: t } : { ...h.shoot(), heavy: true };
+    } },
+  // 鳥葬のアガタ: 啄み鳥を呼び、いちばん弱った味方を鳥葬にする(HPが3割以下なら倒れる。ガードで防げる)
+  crow: { plan: (b, e, t) => ({ actor: e, kind: "peck", target: t }) },
+  agata: { plan: (b, e, t, h) => {
+    e.cycle++;
+    const crows = b.alive(b.enemies).filter(x => x.ai === "crow").length;
+    if (e.cycle % 4 === 1 && crows < 3) return { actor: e, kind: "callCrows" };
+    if (e.cycle % 4 === 3 || (e.hp < e.max * 0.5 && b.rand() < 0.3)) { const w = b.alive(b.foes(e)).sort((x, y) => x.hp / x.max - y.hp / y.max)[0]; return { actor: e, kind: "skyBurial", target: w }; }
+    return h.shoot();
+  } },
 };
+// 戦闘の途中で敵を1体呼ぶ
+function spawnE(b, id, name) {
+  const d = ENEMIES[id], nid = "e" + b.enemies.length;
+  const e = { ...d, id: nid, side: "enemy", max: d.hp, bonus: 0, cycle: 0, mark: 0, markV: 0, armorMax: d.armor || 0, name: name || d.name };
+  b.enemies.push(e); return e;
+}
 
 // ---- 敵の行動(kind ごと) ----
 // act(b, u, a): 実行 / show(b, a): 表示 {t:短い, l:ログ説明, warn:0/1/2} / threat(b, a, u): 味方uが狙われているか
 // pri(b, a): 優先度の上書き(-1で最後、2で最初) / text(b, a): 詳しい表示(PC版)
 // 使い手 u が味方でも動くよう、相手側は b.foes(u)、自分側は b.friends(u) で取る(傀儡などに転用できる)
 const ACTIONS = {
+  // ---- v2.8 のボスの行動 ----
+  sing: {
+    act: (b, u, a) => { b.hymn = (b.hymn || 0) + (a.self ? 2 : 1); b.say(`${u.name} が歌う(讃歌${b.hymn})`, "warn"); },
+    show: (b, a) => ({ t: `歌う(讃歌+${a.self ? 2 : 1})`, l: `歌う。讃歌が溜まるほど、リセルの高い声が強くなる(今${b.hymn || 0})`, warn: 1 }),
+  },
+  highNote: {
+    act: (b, u) => { const n = b.hymn || 0; b.hymn = 0; b.say(`${u.name} の高い声!`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) b.hit(u, t, 14 + 6 * n + u.bonus, false); },
+    show: (b, a) => ({ t: `高い声!全体`, l: `高い声が響く!全体に${14 + 6 * (b.hymn || 0)}。聖歌隊員を倒すと弱まる`, warn: 2 }),
+  },
+  swingFar: {
+    pri: () => 2,
+    act: (b, u) => { u.inCover = true; b.say(`${u.name} が揺れて遠ざかる`); },
+    show: () => ({ t: "遠ざかる(被ダメ半減)", l: "縄で揺れて遠ざかる。このターンは被ダメ半減", warn: 0 }),
+  },
+  noose: {
+    act: (b, u, a) => { if (a.target.hp > 0 && !a.target.guard) { a.target.lockNext = true; b.say(`${u.name} の縄が ${a.target.name} に絡んだ(次はスキル不可)`, "warn"); b.deb(a.target.id); } else b.say(`${u.name} の縄は払われた`, "miss"); },
+    show: (b, a) => ({ t: `縄→${a.target.name}`, l: `${a.target.name}に縄を投げる。次のターン、スキルが使えない。ガードで払える`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  kick: {
+    act: (b, u, a) => { if (a.target.hp <= 0) { b.say(`${u.name} の蹴りは空を切った`, "miss"); return; } b.say(`${u.name} が揺れ戻って蹴った!`, "warn"); b.hit(u, a.target, Math.round((u.atk + u.bonus) * 2), true); },
+    show: (b, a) => ({ t: `蹴り→${a.target.name}(隙)`, l: `揺れ戻って${a.target.name}を蹴る(${Math.round(a.actor.atk * 2)})。近づくので被ダメ+25%`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  ropeSnap: {
+    act: (b, u) => { u.bonus += 10; u.exposed = true; b.say(`縄が切れ、${u.name} が落ちてきた(攻撃+10)`, "warn"); b.fx({ k: "shake" }); },
+    show: () => ({ t: "縄が切れる", l: "縄が切れる。落ちてからは、毎ターン二連撃。隙だらけ(被ダメ+25%)", warn: 2 }),
+  },
+  copy: {
+    act: (b, u, a) => { if (a.target.hp > 0) { const hh = Math.min(30, a.target.max - a.target.hp); a.target.hp += hh; b.say(`${u.name} が頁を写した(${a.target.name} HP+${hh})`, "warn"); b.fx({ k: "heal", id: a.target.id, hp: a.target.hp }); } },
+    show: (b, a) => ({ t: `写す→${a.target.name}`, l: `${a.target.name}の傷を写して直す(HP+30)`, warn: 1 }),
+  },
+  burnBook: {
+    act: (b, u, a) => { const t = a.target; if (t.hp <= 0) { b.say(`${u.name} の火は届かなかった`, "miss"); return; } b.say(`${u.name} が ${t.name} の本を焼いた!`, "warn"); const v = b.hit(u, t, u.atk + u.bonus, true); if (v && v.hp > 0) { v.lockNext = true; b.inflict(v, "bleed"); b.deb(v.id); } },
+    show: (b, a) => ({ t: `焚書→${a.target.name}`, l: `${a.target.name}の本を焼く。当たると出血、次のターンはスキル不可`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  burnAll_prep: {
+    act: (b, u) => b.say(`${u.name} が棚ごと火を放とうとしている`, "warn"),
+    show: () => ({ t: "棚に火を放つ構え", l: "書庫ごと焼く構え。次のターンに全体へ大きな火", warn: 1 }),
+  },
+  burnAll: {
+    act: (b, u) => { b.say(`${u.name} が書庫に火を放った!`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) { const v = b.hit(u, t, 40 + u.bonus, false); if (v && v.hp > 0) b.inflict(v, "bleed"); } },
+    show: () => ({ t: "書庫を焼く!全体", l: "書庫に火が放たれる!全体に40+出血。ガードで半減", warn: 2 }),
+  },
+  atone: {
+    act: (b, u) => { const n = u.sins || 0; u.sins = 0; b.say(`${u.name} の贖い!(罪${n})`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) b.hit(u, t, 12 + 5 * Math.min(n, 30) + u.bonus, false); },
+    show: (b, a) => ({ t: `贖い!全体(罪${a.actor.sins || 0})`, l: `罪の数だけ重い贖い。全体に${12 + 5 * Math.min(a.actor.sins || 0, 30)}。スキルを使うと罪が溜まる`, warn: 2 }),
+  },
+  devour: {
+    act: (b, u, a) => { if (a.target.hp <= 0) { b.say(`${u.name} は空を噛んだ`, "miss"); return; } b.say(`${u.name} が噛みついた!`, "warn"); const h0 = a.target.hp; b.hit(u, a.target, u.atk + u.bonus, true); const d = Math.max(0, h0 - a.target.hp), hh = Math.min(d, u.max - u.hp); if (hh > 0) { u.hp += hh; b.say(`${u.name} が血を啜った(HP+${hh})`, "warn"); b.fx({ k: "heal", id: u.id, hp: u.hp }); } },
+    show: (b, a) => ({ t: `噛みつき→${a.target.name}`, l: `${a.target.name}に噛みつき、与えた分だけHPを戻す`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  usurp: {
+    pri: () => 2,
+    act: (b, u) => { let n = 0; for (const x of b.alive(b.foes(u))) { if ((x.buff && x.buff > 1) || x.buffNext) { n++; x.buff = 0; x.buffNext = 0; } if (x.cut > 0 || x.cutNext) { n++; x.cut = 0; x.cutNext = 0; } }
+      if (n) { u.bonus += 3 * n; b.say(`${u.name} が強化と守りを奪った(攻撃+${3 * n})`, "warn"); } else b.say(`${u.name} は奪うものがなかった`, "miss"); },
+    show: () => ({ t: "簒奪(強化を奪う)", l: "先に動く。味方の与ダメ強化と被ダメ減を消し、1つにつき攻撃+3", warn: 2 }),
+  },
+  kneel: {
+    act: (b, u) => b.say(`${u.name} が膝をついている`),
+    show: () => ({ t: "膝をつく(被ダメ+25%)", l: "叩いた反動で膝をついている。攻撃してこない。隙だらけ", warn: 0 }),
+  },
+  stomp: {
+    act: (b, u, a) => { if (a.target.hp <= 0) { b.say(`${u.name} の足は段を踏んだ`, "miss"); return; } b.say(`${u.name} が踏みしめた!`, "warn"); const v = b.hit(u, a.target, Math.round((u.atk + u.bonus) * 1.5), true); if (v && v.hp > 0 && b.rand() < 0.4) b.inflict(v, "fract"); },
+    show: (b, a) => ({ t: `踏みしめる→${a.target.name}`, l: `${a.target.name}を踏みしめる(${Math.round(a.actor.atk * 1.5)})。骨折することがある`, warn: 1 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  stairLift: {
+    act: (b, u) => b.say(`${u.name} が段を持ち上げた`, "warn"),
+    show: () => ({ t: "段を持ち上げる", l: "段を持ち上げる。次のターン、天梯を叩く(全体)", warn: 1 }),
+  },
+  stairSmash: {
+    act: (b, u) => { b.say(`${u.name} が天梯を叩いた!`, "warn"); b.fx({ k: "shake" }); for (const t of b.alive(b.foes(u))) b.hit(u, t, 54 + u.bonus, false); b.apNext = (b.apNext || 0) - 2; b.say("段が揺れる(次のターンAP-2)", "warn"); },
+    show: () => ({ t: "天梯を叩く!全体", l: "天梯を叩く!全体に54、次のターンAP-2。ガードで半減", warn: 2 }),
+  },
+  twinGuard: {
+    pri: () => 2,
+    act: (b, u, a) => { if (a.target && a.target.hp > 0) { addCut(a.target, 0.5); b.say(`${u.name} が ${a.target.name} の前に立った`, "warn"); b.fx({ k: "guard", id: a.target.id }); } },
+    show: (b, a) => ({ t: `${a.target.name}を守る`, l: `先に動く。このターン、${a.target.name}の被ダメ半減`, warn: 0 }),
+  },
+  callName: {
+    act: (b, u, a) => b.say(`${u.name} が名を呼んでいる(あと${a.n})`, "warn"),
+    show: (b, a) => ({ t: `名を呼ぶ(あと${a.n})`, l: `倒れた片割れの名を呼んでいる。あと${a.n}ターンで呼び戻す`, warn: 1 }),
+  },
+  inherit: {
+    act: (b, u, a) => { const v = a.target; if (!v || v.hp > 0) return; v.hp = Math.round(v.max * 0.4); v.revived = true; v.escaped = false; b.say(`${v.name} が呼び戻された(HP${v.hp})`, "warn"); b.fx({ k: "heal", id: v.id, hp: v.hp }); },
+    show: (b, a) => ({ t: `呼び戻す→${a.target.name}`, l: `${a.target.name}をHP4割で呼び戻す(一度だけ)。先に倒せば止められる`, warn: 2 }),
+  },
+  callCrows: {
+    act: (b, u) => { for (let k = 0; k < 2 && b.alive(b.enemies).filter(x => x.ai === "crow").length < 3; k++) spawnE(b, "crow", "啄み鳥" + "一二三四五六七八"[b.enemies.filter(x => x.ai === "crow").length % 8]); b.say(`${u.name} が鳥を呼んだ`, "warn"); },
+    show: () => ({ t: "鳥を呼ぶ", l: "啄み鳥を2羽呼ぶ(3羽まで)", warn: 1 }),
+  },
+  peck: {
+    act: (b, u, a) => { if (a.target.hp <= 0) { b.say(`${u.name} は獲物を見失った`, "miss"); return; } const v = b.hit(u, a.target, u.atk + u.bonus, true); if (v && v.hp > 0 && b.rand() < 0.3) b.inflict(v, "bleed"); },
+    show: (b, a) => ({ t: `啄む→${a.target.name}`, l: `いちばん弱った${a.target.name}を啄む`, warn: 0 }),
+    threat: (b, a, u) => a.target === u,
+  },
+  skyBurial: {
+    act: (b, u, a) => { const t = a.target; if (!t || t.hp <= 0) { b.say(`${u.name} は空を見上げた`, "miss"); return; }
+      if (!t.guard && t.hp <= t.max * 0.25) { b.say(`${u.name} の鳥葬!${t.name} は鳥に運ばれた`, "warn"); b.fx({ k: "shake" }); b.hit(u, t, t.hp + 999, true, false, true, { noArmor: true }); return; }
+      b.say(`${u.name} の鳥葬!`, "warn"); b.hit(u, t, Math.round((u.atk + u.bonus) * 1.4), true); },
+    show: (b, a) => ({ t: `鳥葬→${a.target.name}`, l: `${a.target.name}を鳥葬にする。HPが25%以下なら倒れる。ガードで防げる`, warn: 2 }),
+    threat: (b, a, u) => a.target === u,
+  },
   shoot: {
     act: (b, u, a) => {
       if (a.target.hp <= 0) { b.say(`${u.name} の攻撃は空振り`, "miss"); return; }
