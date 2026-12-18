@@ -87,6 +87,8 @@ function makeMember(p, allSkills, i) {
 }
 
 // ターンごとにリセットする一時状態(標準メカニクスの旗)
+// 戦闘の中だけで続く味方の状態(戦闘が始まるときに消す)
+const BATTLE_ONLY = ["regen", "regenV", "buffNext", "cutNext", "gritNext", "grit", "stunNext", "stunNow", "lockNext", "locked", "noGuardNext", "noGuard", "supNext", "spotted", "bastion", "earlyT", "tookTurn", "confuse", "markHeal"];
 const TURN_FLAGS = { cut: 0, parry: 0, guard: false, coverBy: null, shield: false, suppressed: false, gotAp: false, inCover: false, fleeing: false,
   counter: 0, buff: 0, staggered: false, dazed: false,
   tookTurn: 0, thornIt: 0, endure: false, grit: 0, thorns: false, coat: false, tauntTo: null }; // v2.2: 後の先・耐え忍び・棘鎧・毒塗り・睨み
@@ -115,6 +117,8 @@ class Battle {
         name: dup ? d.name + "ABCD"[lab++] : d.name };
     });
     for (const u of this.party) if (u.lsUsed) u.lsUsed = false; // 1戦闘に1回の効果を戻す
+    // 戦闘の中だけで続く状態は、戦闘が始まるときに消す(前の戦闘から持ち越さない)。出血・骨折は残す
+    for (const u of this.party) { Object.assign(u, TURN_FLAGS); for (const k of BATTLE_ONLY) if (u[k]) u[k] = k === "regenV" ? 0 : (typeof u[k] === "boolean" ? false : 0); }
     this.ap = this.ap || 0; this.turn = 0; this.intents = []; this.log = [];
     { // 登場: 種類ごとに名前と、見たものを一行
       const g = new Map();

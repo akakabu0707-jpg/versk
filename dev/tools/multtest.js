@@ -45,7 +45,7 @@ take("庇う+首狩りに芥子(受けない側)", [S(2, "cover", 0), S(1, "morp
 take("名乗り+墓標に芥子", [S(2, "taunt"), S(1, "morphine", 2)], ["0,0,32"]);
 take("城壁+墓標に芥子", [S(2, "bastion"), S(1, "morphine", 2)], ["0,0,20"]);
 take("返し刃(構え)+芥子", [S(2, "counter"), S(1, "morphine", 2)], 37, 2);
-take("ガード+寄せ集めの旗+死に装束なし", [A(0, "guard")], 46, 0, ["motley"]);
+take("ガード+寄せ集めの旗", [A(0, "guard")], 44, 0, ["motley"]);
 take("芥子+鎧下+鉄の胸当て+ガード", [A(0, "guard"), S(1, "morphine", 0)], 15, 0, ["ceramic", "plate"]);
 // ---- 与ダメ(首狩りの通常攻撃 atk) ----
 const T0 = b => ({ actor: b.party[0], kind: "attack", target: b.enemies[0] });
