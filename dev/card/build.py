@@ -10,6 +10,15 @@ css = '''<style>
 .op:disabled b .ap{border-color:var(--w2);color:var(--w2)}
 .op.curse b{color:var(--w2)}
 .ln.dim{color:var(--w2)}
+/* 手札は2列。説明は短く2行まで */
+.hand{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.op.card{text-align:left;min-height:64px;padding:6px 8px}
+.op.card b{font-size:16.5px;white-space:nowrap;overflow:hidden}
+.op.card small{font-size:13px;line-height:1.3}
+.row{display:flex;gap:6px}
+.op.mini{min-height:46px;padding:6px 10px;text-align:center;flex:0 0 auto}
+.op.mini b{font-size:16px}
+.op.mini.end{flex:1 1 auto}
 </style>'''
 eng = open('/home/claude/card/engine.js').read()
 ui = open('/home/claude/card/ui.js').read()

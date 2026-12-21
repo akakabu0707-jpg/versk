@@ -20,7 +20,7 @@ with sync_playwright() as p:
                 print("run",run,"end:", pg.locator(".ln").all_inner_texts()[-3:]); ops.nth(0).click(); pg.wait_for_timeout(30); break
             if mt=="": i=[k for k,l in enumerate(labels) if l=="登る"][0]
             elif mt.startswith("手札"):
-                cand=[k for k,l in enumerate(labels) if l not in ("状態を見る","ターンを終える") and not l.startswith("消耗品")]
+                cand=[k for k,l in enumerate(labels) if l not in ("状態","ターンを終える") and not l.startswith("消耗品")]
                 i=rnd.choice(cand) if cand and rnd.random()<0.9 else labels.index("ターンを終える")
             else:
                 cand=[k for k,l in enumerate(labels) if l not in ("状態を見る","戻る","見送る","受け取らない")] or list(range(n))

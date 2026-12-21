@@ -54,6 +54,18 @@ const CARDS = {
   // 呪い(敵が混ぜる)
   ash:       { name: "灰", r: "x", type: "curse", cost: -1, v: [[0, 0]], d: () => "使えない。ターンの終わりに手札にあれば消える" },
 };
+// 手札(2列)に出す短い説明。全文は「状態」と報酬の画面で見せる
+const SHORT = {
+  slash: c => `敵に${V(c, 0)}`, guard: c => `守り+${V(c, 0)}`, behead: c => `敵に${V(c, 0)}・半分以下で2倍`,
+  bleedEdge: c => `敵に${V(c, 0)}・出血+${V(c, 1)}`, sawEdge: c => `敵に${V(c, 0)}×2・出血+1ずつ`, openWound: c => `出血×${V(c, 0)}のダメージ`, bloodlet: () => "出血の敵全員に出血分",
+  sentence: c => `印${V(c, 0)}ターン`, huntEye: c => `印${V(c, 0)}ターン・1枚引く・廃棄`, execute: c => `敵に${V(c, 0)}・印なら守り無視`,
+  ironWall: c => `守り+${V(c, 0)}`, riposte: c => `守り+${V(c, 0)}・返し${V(c, 1)}`, shieldBash: () => "守りと同じダメージ", stand: c => `守り+${V(c, 0)}・次ターン+${V(c, 1)}`,
+  bigSwing: c => `敵に${V(c, 0) + (c.charge || 0)}・溜め+${V(c, 1)}`, hone: c => `攻撃+${V(c, 0)}・廃棄`, patience: c => `守り+${V(c, 0)}・保持`,
+  quick: c => `敵に${V(c, 0)}・1枚引く`, gale: c => `${V(c, 0)}枚引く`, breath: () => "次ターンAP+2", lastResort: c => `AP+${V(c, 0)}・廃棄`, firstCut: c => `敵に${V(c, 0)}・先制+${V(c, 1)}`,
+  reckless: c => `敵に${V(c, 0)}・自分に5・廃棄`, prayer: c => `HP+${V(c, 0)}・廃棄`, ashFire: c => `廃棄ごとに守り+${V(c, 0)}・廃棄`,
+  sweep: c => `敵全体に${V(c, 0)}`, whirl: c => `敵全体に${V(c, 0)}`, frenzy: c => `敵に${V(c, 0)}×${V(c, 1)}`,
+  headhunt: () => "倒すたびAP+1・1枚引く・廃棄", bloodRite: c => `出血+${V(c, 0)}・廃棄`, ash: () => "使えない",
+};
 const cardCost = c => { const d = CARDS[c.id]; return d.cu != null && c.up ? d.cu : d.cost; };
 const cardName = c => CARDS[c.id].name + (c.up ? "+" : "");
 const POOL = r => Object.keys(CARDS).filter(k => CARDS[k].r === r);
@@ -86,8 +98,10 @@ const ITEM_CAP = 3;
 
 // ---------- 敵 ----------
 // plan(b, e) が予告を返す。妨害: curse(山札に灰)・burn(手札を1枚捨てさせる)・pierce(守り無視)・cap(1回の被ダメ上限)・apDown(次のターンAP-1)
-const atk = (n, hits = 1, o = {}) => ({ k: "atk", n, hits, ...o });
-const guardI = n => ({ k: "guard", n });
+// 戦闘を短くするための倍率: 敵のHPと守りを下げ、そのぶん攻撃を上げて難しさを保つ
+const HP_M = +(typeof process !== "undefined" && process.env.HPM || 0.7), ATK_M = +(typeof process !== "undefined" && process.env.ATKM || 1.32);
+const atk = (n, hits = 1, o = {}) => ({ k: "atk", n: Math.round(n * ATK_M), hits, ...o });
+const guardI = n => ({ k: "guard", n: Math.round(n * HP_M) });
 function cyc(e, list) { const a = list[e.cyc % list.length]; e.cyc++; return a; }
 const EN = {
   strayW: { name: "巡礼者", look: "擦り切れた巡礼服。杖の先が錆びている。", hp: 40, plan: (b, e) => cyc(e, [atk(7), atk(4, 2), guardI(7)]) },
@@ -125,7 +139,7 @@ function newBattle(run, ids, kind) {
   const h = run.hero, cnt = {}, seen = {};
   for (const id of ids) cnt[EN[id].name] = (cnt[EN[id].name] || 0) + 1;
   const enemies = ids.map((id, i) => { const d = EN[id], n = d.name; seen[n] = (seen[n] || 0) + 1;
-    return { id: "e" + i, key: id, name: n + (cnt[n] > 1 ? "ABCD"[seen[n] - 1] : ""), look: d.look, hp: d.hp, max: d.hp, cyc: 0, block: d.armor || 0, atkB: 0, bleed: 0, mark: 0, boss: !!d.boss, elite: !!d.elite }; });
+    return { id: "e" + i, key: id, name: n + (cnt[n] > 1 ? "ABCD"[seen[n] - 1] : ""), look: d.look, hp: Math.round(d.hp * HP_M), max: Math.round(d.hp * HP_M), cyc: 0, block: Math.round((d.armor || 0) * HP_M), atkB: 0, bleed: 0, mark: 0, boss: !!d.boss, elite: !!d.elite }; });
   const b = { kind, seed: (rnd(run) * 1e9) | 0, turn: 0, enemies, log: [], intents: [], block: 0, ap: 0, hero: h,
     draw: [], hand: [], discard: [], exhausted: [], result: null, nextAp: 0, nextBlock: 0, thorns: 0, power: 0, played: 0, attacked: 0, bellsN: 0, onKill: 0, bleedUp: 0, ashFire: 0, gold: 0 };
   b.draw = shuffle(b, h.deck.map(c => ({ uid: UID++, id: c.id, up: c.up })));
@@ -359,7 +373,7 @@ function buy(run, i, removeIdx) {
   h.gold -= price; g.sold = true; return true;
 }
 // 画面用: 山札の中身(保存データのカードにも説明を付ける)
-const cardInfo = c => { const x = defOf({ ...c }); return { name: cardName(x), cost: cardCost(x), desc: x.def.d(x), type: x.def.type, r: x.def.r }; };
+const cardInfo = c => { const x = defOf({ ...c }); return { name: cardName(x), cost: cardCost(x), desc: x.def.d(x), short: SHORT[x.id](x), type: x.def.type, r: x.def.r }; };
 
 G.CARD = { CARDS, RELICS, ITEMS, ITEM_CAP, EN, ENC, STEPS, NODE_NAME, START_DECK, POOL,
   newRun, genNodes, choose, endBattle, cardOffer, relicOffer, addCard, finishReward, restHeal, upgrade, mkShop, buy, removePrice,

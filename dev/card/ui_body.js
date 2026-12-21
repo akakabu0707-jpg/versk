@@ -31,8 +31,13 @@ function hud() {
 let ops = [];
 function menu(title, list) {
   ops = list; persist();
-  $("menu").innerHTML = `<div class="mt">${esc(title)}</div><div class="ops">${list.map((o, i) =>
-    `<button class="op ${o.cls || ""}" data-i="${i}" ${o.dis ? "disabled" : ""}><b>${o.ap != null ? `<span class="ap">${o.ap}</span>` : ""}${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`).join("")}</div>`;
+  // 並べ方: card=2列の手札、mini=横一列の小さいボタン、ほかは今までどおり1列
+  const btn = (o, i) => `<button class="op ${o.cls || ""} ${o.lay || ""}" data-i="${i}" ${o.dis ? "disabled" : ""}><b>${o.ap != null ? `<span class="ap">${o.ap}</span>` : ""}${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`;
+  let html = "", grp = null, buf = "";
+  const close = () => { if (buf) html += grp ? `<div class="${grp}">${buf}</div>` : buf; buf = ""; };
+  list.forEach((o, i) => { const g = o.lay === "card" ? "hand" : o.lay === "mini" ? "row" : null; if (g !== grp) { close(); grp = g; } buf += btn(o, i); });
+  close();
+  $("menu").innerHTML = `<div class="mt">${esc(title)}</div><div class="ops">${html}</div>`;
   menuS.bottom(); logS.bottom();
 }
 let lock = false;
@@ -124,16 +129,16 @@ function battleView() {
 }
 function itemOps() {
   const H = R.hero, b = B();
-  return H.items.length ? [{ label: `消耗品(${H.items.length})`, sub: H.items.map(k => C.ITEMS[k].name).join("・"), go: () => menu("消耗品", [{ label: "戻る", go: handMenu },
+  return H.items.length ? [{ lay: "mini", label: `消耗品${H.items.length}`, go: () => menu("消耗品", [{ label: "戻る", go: handMenu },
     ...H.items.map((k, i) => ({ label: C.ITEMS[k].name, sub: C.ITEMS[k].t, go: () => { C.useItem(b, i); drain(); hud(); battleView(); } }))]) }] : [];
 }
 function handMenu() {
   const b = B(); hud();
   const cards = b.hand.map((c, i) => { const x = C.cardInfo(c);
-    return { ap: x.cost < 0 ? "-" : x.cost, label: x.name, sub: x.desc, dis: !C.canPlay(b, i), cls: x.type === "curse" ? "curse" : "", go: () => pickCard(i) }; });
+    return { lay: "card", ap: x.cost < 0 ? "-" : x.cost, label: x.name, sub: x.short, dis: !C.canPlay(b, i), cls: x.type === "curse" ? "curse" : "", go: () => pickCard(i) }; });
   const keep = b.hand.filter(c => { const k = C.CARDS[c.id].kw || []; return k.includes("retain") || k.includes("charge"); }).length;
-  menu(`手札 ${b.hand.length}枚 AP${b.ap}`, [statusOp(), ...itemOps(), ...cards,
-    { label: "ターンを終える", sub: keep ? `${keep}枚は手札に残る` : "", cls: "main", go: () => { C.endTurn(b); drain(); hud(); battleView(); } }]);
+  menu(`手札 ${b.hand.length}枚 AP${b.ap}${keep ? `・${keep}枚は残る` : ""}`, [...cards, { ...statusOp(), lay: "mini", label: "状態", sub: "" }, ...itemOps(),
+    { lay: "mini", label: "ターンを終える", cls: "main end", go: () => { C.endTurn(b); drain(); hud(); battleView(); } }]);
 }
 function pickCard(i) {
   const b = B(), c = b.hand[i], d = C.CARDS[c.id], al = C.alive(b);
