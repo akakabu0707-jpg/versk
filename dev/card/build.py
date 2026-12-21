@@ -1,0 +1,37 @@
+# ダイス版のページを組み立てる: 今のゲームの外枠(書体・色・HUD/ログ/メニュー)+ダイスの見た目 + engine.js + ui.js
+import re
+src = open('/home/claude/web/term.src.html').read().split('\n')
+i = next(k for k, l in enumerate(src) if l.strip() == '/*ENGINE*/')
+shell = '\n'.join(src[:i - 1])  # "<script>" の手前まで
+shell = shell.replace('<title>THRONELESS</title>', '<title>THRONELESS カード版</title>')
+css = '''<style>
+/* 手札: 左にAPの数字 */
+.op b .ap{display:inline-block;min-width:1.2em;margin-right:.5em;padding:0 .25em;border:1px solid var(--y);color:var(--y);text-align:center;font-weight:400}
+.op:disabled b .ap{border-color:var(--w2);color:var(--w2)}
+.op.curse b{color:var(--w2)}
+.ln.dim{color:var(--w2)}
+</style>'''
+eng = open('/home/claude/card/engine.js').read()
+ui = open('/home/claude/card/ui.js').read()
+out = shell + '\n' + css + '\n<script>\n' + eng + '\n</script>\n<script>\n' + ui + '\n</script>\n</body>\n</html>\n'
+# 書体: このページで使う字だけを DotGothic16 から抜き出して埋め込む
+import glob, base64, io
+from fontTools.ttLib import TTFont
+from fontTools import subset
+from fontTools.merge import Merger
+body = re.sub(r'font/woff2;base64,[A-Za-z0-9+/=]+', '', out)
+chars = {c for c in body if ord(c) >= 0x80 and not c.isspace()} | {chr(c) for c in range(0x20, 0x7f)}
+parts = []
+for f in sorted(glob.glob('/home/claude/fonts3/dg16/files/*-400-normal.woff2')):
+    t = TTFont(f); cm = t.getBestCmap(); have = [c for c in chars if ord(c) in cm]
+    if not have: continue
+    o = subset.Options(); o.flavor = None; o.layout_features = []; o.notdef_outline = True; o.name_IDs = ['*']; o.hinting = False
+    ss = subset.Subsetter(o); ss.populate(text=''.join(have)); ss.subset(t); t.flavor = None
+    p = f'/tmp/cd_{len(parts)}.ttf'; t.save(p); parts.append(p)
+fnt = Merger().merge(parts)
+if 'FFTM' in fnt: del fnt['FFTM']
+fnt.flavor = 'woff2'; buf = io.BytesIO(); fnt.save(buf)
+out = re.sub(r'font/woff2;base64,[A-Za-z0-9+/=]+', 'font/woff2;base64,' + base64.b64encode(buf.getvalue()).decode(), out, count=1)
+cm = fnt.getBestCmap(); print('書体にない字:', ''.join(sorted(c for c in chars if ord(c) > 0x7f and ord(c) not in cm)), ' 書体', len(buf.getvalue()) // 1024, 'KB')
+open('/home/claude/card/card.html', 'w').write(out)
+print(len(out))
