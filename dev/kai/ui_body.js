@@ -3,7 +3,7 @@ const SAVE = "thr-kai-save";
 let R = null, screen = "title", logIdx = 0;
 let sel = {}, ci = -1;        // 今ターンの行動(role -> 行動)と、いま選んでいる人
 let view = null, playing = false; // 解決の再生中に出す途中の状態
-const persist = () => { try { if (R && !["over", "clear"].includes(R.phase)) localStorage.setItem(SAVE, JSON.stringify(R)); else localStorage.removeItem(SAVE); } catch (e) {} };
+const persist = () => { if (!R) return; try { if (!["over", "clear"].includes(R.phase)) localStorage.setItem(SAVE, JSON.stringify(R)); else localStorage.removeItem(SAVE); } catch (e) {} };
 // 保存データは戦闘とランで3人・所持品が別物になるので、つなぎ直す
 function loadSave() { try { const r = JSON.parse(localStorage.getItem(SAVE) || "null"); if (!r || r.v !== 1) return null; if (r.battle) { r.battle.party = r.party; r.battle.items = r.items; r.battle.relics = r.relics; } return r; } catch (e) { return null; } }
 const B = () => R && R.battle;

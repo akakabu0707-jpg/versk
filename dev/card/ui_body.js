@@ -1,7 +1,7 @@
 // ---------- 状態 ----------
 const SAVE = "thr-card-save";
 let R = null, screen = "title", logIdx = 0;
-const persist = () => { try { if (R && !["over", "clear"].includes(R.phase)) localStorage.setItem(SAVE, JSON.stringify(R)); else localStorage.removeItem(SAVE); } catch (e) {} };
+const persist = () => { if (!R) return; try { if (!["over", "clear"].includes(R.phase)) localStorage.setItem(SAVE, JSON.stringify(R)); else localStorage.removeItem(SAVE); } catch (e) {} };
 function loadSave() { try { const r = JSON.parse(localStorage.getItem(SAVE) || "null"); if (r && r.battle) r.battle.hero = r.hero; return r; } catch (e) { return null; } }
 const B = () => R && R.battle;
 const TIER = { c: "コモン", u: "アンコモン", r: "レア", s: "初期", x: "呪い" };
