@@ -46,7 +46,7 @@ function hudAlly(u) {
   }
   if (!b) st.push(`<span class="dim">技${u.skills.length}/${K.SKILL_CAP}</span>`);
   const now = live && ci >= 0 && R.party[ci].id === u.id;
-  return `<div class="u ${u.hp <= 0 ? "dead" : ""} ${now ? "now" : ""} ${playing && view.acting === u.id ? "acting" : ""}"><div class="n"><b>${esc(u.name)}</b><span>${Math.max(0, u.hp)}/${u.max}</span></div>${bar(u)}<div class="x">${st.join(" ")}</div></div>`;
+  return `<div class="u ${u.hp <= 0 ? "dead" : ""} ${now ? "now" : ""} ${playing && view.acting === u.id ? "acting" : ""}"><div class="n"><b>${esc(u.name)}</b><span>${Math.max(0, u.hp)}${b && PREF.gfx ? "" : `/${u.max}`}</span></div>${bar(u)}<div class="x">${st.join(" ")}</div></div>`;
 }
 function hudEnemy(e) {
   const b = B(), dead = e.hp <= 0, tg = [];
@@ -64,14 +64,23 @@ function hudEnemy(e) {
   } else if (e.fled) tg.push("逃げた");
   return `<div class="u en ${dead ? "dead" : ""} ${playing && view.acting === e.id ? "acting" : ""}"><div class="n"><b>${esc(e.name)}</b><span>${Math.max(0, e.hp)}</span></div>${bar(e)}<div class="x">${tg.join(" ")}</div></div>`;
 }
+// 戦闘の舞台: 左に味方、右に敵。絵は中央で向き合い、文字は外側
+const SPR_OF = { A: "a_atk", S: "a_sup", T: "a_tank", strayW: "e_pilgrim", strayS: "e_pilgrim", dog: "e_dog", argus: "e_crow", argusH: "e_crow", strak: "e_sion" };
+function spr(k, cls) { const x = SPRITES[SPR_OF[k]]; return x ? `<img class="sp ${cls}" src="${x[0]}" style="width:${x[1] * 2}px;height:${x[2] * 2}px" alt="">` : `<span class="sp"></span>`; }
+function stage(s) {
+  const es = s.enemies.length > 3 ? s.enemies.filter(e => e.hp > 0) : s.enemies;
+  const act = u => playing && view.acting === u.id ? "go" : "";
+  return `<div class="stage"><div class="side">${s.party.map((u, i) => `<div class="st al p${i} ${act(u)}">${hudAlly(u)}${spr(u.role, u.hp <= 0 ? "fall" : "")}</div>`).join("")}</div>
+    <div class="side">${es.map((e, i) => `<div class="st er p${i} ${act(e)}">${spr(e.key, e.hp <= 0 ? "gone" : "")}${hudEnemy(e)}</div>`).join("")}</div></div>`;
+}
 function hud() {
   const h = $("hud");
   if (!R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>改修版 試作・第一層のみ・数値は仮</span></div>`; return; }
   const b = B(), loc = `<span class="loc"><span class="lay">第一層</span><span class="map">${esc(R.boss.map)}</span></span>`;
   if (b) {
     const s = playing ? view : b, ap = s.ap, free = playing ? ap : ap - spent();
-    h.innerHTML = `<div class="hl">${loc}<span class="apl">AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=u></s>".repeat(Math.max(0, ap - free))}${"<s class=o></s>".repeat(Math.max(0, 9 - ap))}</span><span class="apn">${free}/9</span></span></div>
-      <div class="cols ${s.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${s.party.map(hudAlly).join("")}</div><div><div class="colh e">敵</div>${s.enemies.map(hudEnemy).join("")}</div></div>`;
+    const units = PREF.gfx ? stage(s) : `<div class="cols ${s.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${s.party.map(hudAlly).join("")}</div><div><div class="colh e">敵</div>${s.enemies.map(hudEnemy).join("")}</div></div>`;
+    h.innerHTML = `<div class="hl">${loc}<span class="apl">AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=u></s>".repeat(Math.max(0, ap - free))}${"<s class=o></s>".repeat(Math.max(0, 9 - ap))}</span><span class="apn">${free}/9</span></span></div>${units}`;
     return;
   }
   h.innerHTML = `<div class="hl">${loc}<span class="gold">${R.step >= K.STEPS ? "ボス" : `${Math.min(R.step + 1, K.STEPS)}/${K.STEPS}`}　銀片 ${R.gold}</span></div>
@@ -114,7 +123,8 @@ function title() {
 function settings() {
   menu("設定", [{ label: "戻る", go: title },
     { label: `画面効果: ${PREF.fx ? "あり" : "なし"}`, go: () => { PREF.fx = !PREF.fx; savePref(); $("dev").classList.toggle("fx", !!PREF.fx); settings(); } },
-    { label: `文字送り: ${PREF.speed ? "あり" : "なし"}`, go: () => { PREF.speed = PREF.speed ? 0 : 14; savePref(); settings(); } }]);
+    { label: `文字送り: ${PREF.speed ? "あり" : "なし"}`, go: () => { PREF.speed = PREF.speed ? 0 : 14; savePref(); settings(); } },
+    { label: `戦闘の絵: ${PREF.gfx ? "あり" : "なし"}`, go: () => { PREF.gfx = !PREF.gfx; savePref(); settings(); } }]);
 }
 function howto() {
   ageLog();

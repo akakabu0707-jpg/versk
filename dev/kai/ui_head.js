@@ -4,7 +4,7 @@ const K = globalThis.KAI;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const textW = s => [...String(s)].reduce((w, c) => w + (c.charCodeAt(0) < 0x80 ? 0.5 : 1), 0);
-const PREF = { fx: true, speed: 14 };
+const PREF = { gfx: true, fx: true, speed: 14 };
 try { Object.assign(PREF, JSON.parse(localStorage.getItem("thr-kai-pref") || "{}")); } catch (e) {}
 const savePref = () => { try { localStorage.setItem("thr-kai-pref", JSON.stringify(PREF)); } catch (e) {} };
 $("dev").classList.toggle("fx", !!PREF.fx);
