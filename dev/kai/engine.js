@@ -204,7 +204,8 @@ const ITEM_CAP = 3;
 const alive = a => a.filter(u => u.hp > 0);
 const rel = (b, k) => b.relics.includes(k);
 const unit = (b, id) => b.party.find(u => u.id === id) || b.enemies.find(e => e.id === id);
-const say = (b, t, cls = "") => b.log.push({ t, cls });
+// 画面が1行ずつHPを反映できるように、行ごとに KAI.onSay を呼ぶ(ボットでは未設定)
+const say = (b, t, cls = "") => { const l = { t, cls }; b.log.push(l); if (G.KAI && G.KAI.onSay) G.KAI.onSay(b, l); };
 function spawn(b, key, name) { const d = EN[key], id = "e" + b.enemies.length; b.enemies.push(mkEnemy(key, id, name || d.name, b.kind)); }
 function mkEnemy(key, id, name, boss) { const d = EN[key], hp = R5(d.hp * (boss === "boss" ? DIFF.bhp : boss === "elite" ? DIFF.hp * DIFF.ehp : DIFF.hp)); return { id, key, side: "enemy", name, look: d.look, hp, max: hp, atk: d.atk, spd: d.spd, armor: d.armor || 0, boss: !!d.boss, block: 0, bleed: 0, mark: null, buff: 0 }; }
 function newBattle(run, ids, kind) {
@@ -298,10 +299,11 @@ function resolve(b, acts) {
   const cmp = (x, y) => (bell ? (y.a.side === "ally") - (x.a.side === "ally") : 0) || priOf(b, y.a) - priOf(b, x.a) || spdOf(b, y.a) - spdOf(b, x.a) || x.r - y.r;
   while (q.length) {
     if (b.result) break;
-    q.sort(cmp); const a = q.shift().a;
+    q.sort(cmp); const a = q.shift().a; b.acting = a.side === "ally" ? a.u : a.e;
     if (a.side === "ally") allyAct(b, a); else enemyAct(b, a);
     checkEnd(b);
   }
+  b.acting = null;
   if (!b.result) endTurn(b);
 }
 function allyAct(b, a) {
@@ -438,11 +440,11 @@ function checkEnd(b) {
   else if (!alive(b.party).length) { b.result = "lose"; say(b, "全員倒れた", "down"); }
 }
 function useItem(b, i, tid) {
-  const k = b.items[i], it = ITEMS[k]; if (!it || b.result) return false;
+  const k = b.items[i], it = ITEMS[k]; if (!it || b.result || b.itemT === b.turn) return false; // 1ターンに1個
   const t = tid ? unit(b, tid) : null;
   if (it.tgt === "ally" && (!t || t.hp <= 0)) return false;
   if (it.tgt === "down" && (!t || t.hp > 0)) return false;
-  b.items.splice(i, 1); say(b, `${it.name}を使った`, "skill"); it.use(b, t); checkEnd(b); return true;
+  b.itemT = b.turn; b.items.splice(i, 1); say(b, `${it.name}を使った`, "skill"); it.use(b, t); checkEnd(b); return true;
 }
 
 // ---------- ラン ----------
