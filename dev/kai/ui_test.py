@@ -5,14 +5,15 @@ with sync_playwright() as p:
     br=p.chromium.launch(); errs=[]
     pg=br.new_page(viewport={"width":390,"height":844}, device_scale_factor=2, has_touch=True, is_mobile=True)
     pg.on("pageerror",lambda e: errs.append(str(e)))
-    pg.add_init_script("localStorage.setItem('thr-kai-pref', JSON.stringify({fx:false,speed:0}))")
+    pg.add_init_script("localStorage.setItem('thr-kai-pref', JSON.stringify({fx:false,speed:0,gfx:GFX}))".replace('GFX',sys.argv[2] if len(sys.argv)>2 else 'true'))
     pg.goto("file:///home/claude/kai/kai.html"); pg.wait_for_timeout(500)
     rnd=random.Random(3); shots=0; menus=set(); wide=set(); reloaded=False
     for run in range(RUNS):
         for step in range(1500):
             mt=pg.locator(".mt").inner_text(); menus.add(mt[:6])
             if run%2==0 and mt=="行き先": pg.evaluate("for(const u of __d.R.party){u.max=u.hp=400}")
-            ops=pg.locator(".op:not([disabled])"); n=ops.count(); labels=[ops.nth(i).locator("b").inner_text() for i in range(n)]
+            if __import__("random").random()<.02: assert not pg.evaluate("document.querySelectorAll('.ch').length>12")
+            ops=pg.locator(".op:not([disabled]),.op2:not([disabled])"); n=ops.count(); labels=[ops.nth(i).evaluate("e=>(e.querySelector(\"b\")||e).innerText") for i in range(n)]
             if mt.endswith("の行動") and shots<2 and pg.evaluate("__d.R.battle.turn>=2"):
                 pg.screenshot(path=f"/home/claude/kai/shot{shots}.png"); shots+=1
             if mt.endswith("の行動") and not reloaded and pg.evaluate("__d.R.step>=3"):

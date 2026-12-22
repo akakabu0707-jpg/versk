@@ -15,7 +15,7 @@ const n = (u, s) => Math.round(u.atk * K.SK[s.id].v(s));
 const g = s => K.SK[s.id].g(s);
 const SHORT = {
   smash: (s, u) => `敵に${n(u, s)}`, behead: (s, u) => `敵に${n(u, s)}・HP半分以下なら3倍`, sweep: (s, u) => `敵全体に${n(u, s)}`, flurry: (s, u) => `敵に${n(u, s)}×${K.SK.flurry.n(s)}`,
-  saw: (s, u) => `敵に${n(u, s)}・出血+${K.SK.saw.bl(s)}`, gouge: (s, u) => `敵に${n(u, s)}・残りの出血を今すべて`, brace: () => "次のターン与ダメ2倍", reckless: (s, u) => `敵に${n(u, s)}・自分のHP-15`,
+  saw: (s, u) => `敵に${n(u, s)}・出血+${K.SK.saw.bl(s)}`, gouge: (s, u) => `敵に${n(u, s)}・出血を一度に`, brace: () => "次のターン与ダメ2倍", reckless: (s, u) => `敵に${n(u, s)}・自分のHP-15`,
   oath: s => `HP-12・次のターンAP+${K.SK.oath.ap(s)}`, vanguard: (s, u) => `先制・敵に${n(u, s)}`, huntMark: (s, u) => `敵に${n(u, s)}・印を付ける`, executioner: (s, u) => `敵に${n(u, s)}・印を割る`,
   lend: s => `先制・味方に守り+${g(s)}`, order: () => "次のターンAP+3", inspire: s => `先制・味方の与ダメ+${K.SK.inspire.m(s)}%`, wardAll: s => `先制・全員に守り+${g(s)}`,
   suture: s => `味方のHP+${K.SK.suture.h(s)}・出血を止める`, markS: s => `敵に印${s.up ? "・割れたとき2倍" : ""}`, blind: s => `先制・敵の与ダメ半分${s.up ? "(2ターン)" : ""}`, poison: s => `先制・味方の攻撃に出血+${K.SK.poison.bl(s)}`,
@@ -46,7 +46,7 @@ function hudAlly(u) {
   }
   if (!b) st.push(`<span class="dim">技${u.skills.length}/${K.SKILL_CAP}</span>`);
   const now = live && ci >= 0 && R.party[ci].id === u.id;
-  return `<div class="u ${u.hp <= 0 ? "dead" : ""} ${now ? "now" : ""} ${playing && view.acting === u.id ? "acting" : ""}"><div class="n"><b>${esc(u.name)}</b><span>${Math.max(0, u.hp)}${b && PREF.gfx ? "" : `/${u.max}`}</span></div>${bar(u)}<div class="x">${st.join(" ")}</div></div>`;
+  return `<div class="u ${u.hp <= 0 ? "dead" : ""} ${now ? "now" : ""} ${playing && view.acting === u.id ? "acting" : ""}"><div class="n"><b>${esc(u.name)}</b><span>${Math.max(0, u.hp)}/${u.max}</span></div>${bar(u)}<div class="x">${st.join(" ")}</div></div>`;
 }
 function hudEnemy(e) {
   const b = B(), dead = e.hp <= 0, tg = [];
@@ -64,22 +64,15 @@ function hudEnemy(e) {
   } else if (e.fled) tg.push("逃げた");
   return `<div class="u en ${dead ? "dead" : ""} ${playing && view.acting === e.id ? "acting" : ""}"><div class="n"><b>${esc(e.name)}</b><span>${Math.max(0, e.hp)}</span></div>${bar(e)}<div class="x">${tg.join(" ")}</div></div>`;
 }
-// 戦闘の舞台: 左に味方、右に敵。絵は中央で向き合い、文字は外側
-const SPR_OF = { A: "a_atk", S: "a_sup", T: "a_tank", strayW: "e_pilgrim", strayS: "e_pilgrim", dog: "e_dog", argus: "e_crow", argusH: "e_crow", strak: "e_sion" };
-function spr(k, cls) { const x = SPRITES[SPR_OF[k]]; return x ? `<img class="sp ${cls}" src="${x[0]}" style="width:${x[1] * 2}px;height:${x[2] * 2}px" alt="">` : `<span class="sp"></span>`; }
-function stage(s) {
-  const es = s.enemies.length > 3 ? s.enemies.filter(e => e.hp > 0) : s.enemies;
-  const act = u => playing && view.acting === u.id ? "go" : "";
-  return `<div class="stage"><div class="side">${s.party.map((u, i) => `<div class="st al p${i} ${act(u)}">${hudAlly(u)}${spr(u.role, u.hp <= 0 ? "fall" : "")}</div>`).join("")}</div>
-    <div class="side">${es.map((e, i) => `<div class="st er p${i} ${act(e)}">${spr(e.key, e.hp <= 0 ? "gone" : "")}${hudEnemy(e)}</div>`).join("")}</div></div>`;
-}
+/*STAGE*/
 function hud() {
   const h = $("hud");
-  if (!R) { h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>改修版 試作・第一層のみ・数値は仮</span></div>`; return; }
-  const b = B(), loc = `<span class="loc"><span class="lay">第一層</span><span class="map">${esc(R.boss.map)}</span></span>`;
+  if (!R) { stg = null; h.innerHTML = `<div class="ttl"><b>THRONELESS</b><span>改修版 試作・第一層のみ・数値は仮</span></div>`; return; }
+  const b = B(); if (b && PREF.gfx) return stageDraw(playing ? view : b); stg = null;
+  const loc = `<span class="loc"><span class="lay">第一層</span><span class="map">${esc(R.boss.map)}</span></span>`;
   if (b) {
     const s = playing ? view : b, ap = s.ap, free = playing ? ap : ap - spent();
-    const units = PREF.gfx ? stage(s) : `<div class="cols ${s.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${s.party.map(hudAlly).join("")}</div><div><div class="colh e">敵</div>${s.enemies.map(hudEnemy).join("")}</div></div>`;
+    const units = `<div class="cols ${s.enemies.length >= 3 ? "many" : ""}"><div><div class="colh">味方</div>${s.party.map(hudAlly).join("")}</div><div><div class="colh e">敵</div>${s.enemies.map(hudEnemy).join("")}</div></div>`;
     h.innerHTML = `<div class="hl">${loc}<span class="apl">AP <span class="tally">${"<s></s>".repeat(Math.max(0, free))}${"<s class=u></s>".repeat(Math.max(0, ap - free))}${"<s class=o></s>".repeat(Math.max(0, 9 - ap))}</span><span class="apn">${free}/9</span></span></div>${units}`;
     return;
   }
@@ -95,14 +88,14 @@ function menu(title, list) {
   const btn = (o, i) => `<button class="op ${o.cls || ""} ${o.lay || ""}" data-i="${i}" ${o.dis ? "disabled" : ""}><b>${o.ap != null ? `<span class="ap">${o.ap}</span>` : ""}${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</button>`;
   let html = "", grp = null, buf = "";
   const close = () => { if (buf) html += grp ? `<div class="${grp}">${buf}</div>` : buf; buf = ""; };
-  list.forEach((o, i) => { const w = o.lay === "card" ? "hand" : o.lay === "mini" ? "row" : null; if (w !== grp) { close(); grp = w; } buf += btn(o, i); });
+  list.forEach((o, i) => { if (o.lay === "chip" && PREF.gfx && B()) return; const w = o.lay === "card" || o.lay === "none" ? "hand" : ["mini", "half", "chip"].includes(o.lay) ? "row" : null; if (w !== grp) { close(); grp = w; } buf += btn(o, i); });
   close();
-  $("menu").innerHTML = `<div class="mt">${esc(title)}</div><div class="ops">${html}</div>`;
-  menuS.bottom(); logS.bottom();
+  $("menu").innerHTML = `<div class="mt"><span>${esc(title)}</span>${PREF.gfx && B() ? list.map((o, i) => o.lay === "chip" ? `<button class="chip op2" data-i="${i}" ${o.dis ? "disabled" : ""}>${esc(o.label)}</button>` : "").join("") : ""}</div><div class="ops">${html}</div>`;
+  PREF.gfx && B() ? menuS.top() : menuS.bottom(); logS.bottom();
 }
 let lock = false;
 $("menu").addEventListener("click", e => {
-  const b = e.target.closest(".op"); if (!b || b.disabled || lock) return;
+  const b = e.target.closest(".op,.op2"); if (!b || b.disabled || lock) return;
   const o = ops[+b.dataset.i]; if (!o.keep) flush();
   if (!PREF.fx) return o.go();
   lock = true; b.classList.add("pressed"); setTimeout(() => { lock = false; o.go(); }, 70);
@@ -185,14 +178,16 @@ function actMenu() {
   const b = B(), u = R.party[ci], free = b.ap - spent();
   const cards = u.skills.map((s, i) => { const d = K.SK[s.id], c = K.skCost(s), used = d.lim ? d.lim - (b.used[u.id + s.id] || 0) : null;
     return { lay: "card", ap: c, label: K.skName(s), sub: SHORT[s.id](s, u) + (used != null ? `(残り${used})` : ""), dis: c > free || !K.skillUsable(b, u, i), go: () => pickT({ u: u.id, k: "skill", s: i }, d.tgt, K.skName(s)) }; });
-  const back = prevIdx(ci);
-  const gd = Math.round(K.ROLES[u.role].guard * (R.relics.includes("studs") ? 1.5 : 1));
+  const back = prevIdx(ci), gfx = PREF.gfx, atk = u.atk + (R.relics.includes("whet") ? 6 : 0);
+  const gd = Math.round(K.ROLES[u.role].guard * (R.relics.includes("studs") ? 1.5 : 1)), wide = gfx ? "half" : "card";
+  while (gfx && cards.length < K.SKILL_CAP) cards.push({ lay: "none", label: "", dis: true });
   menu(`${u.name} の行動`, [...cards,
-    { lay: "card", label: "攻撃", sub: `敵に${u.atk + (R.relics.includes("whet") ? 6 : 0)}`, go: () => pickT({ u: u.id, k: "attack" }, "enemy", "攻撃") },
-    { lay: "card", label: "ガード", sub: `先制・守り+${gd}`, go: () => setAct({ u: u.id, k: "guard" }) },
-    { lay: "mini", label: "戻る", dis: back < 0, go: () => { ci = back; delete sel[R.party[ci].role]; actMenu(); } },
-    { lay: "mini", label: "状態", go: () => { showStatus(); actMenu(); } },
-    { lay: "mini", label: `消耗品${b.items.length}`, dis: !b.items.length || b.itemT === b.turn, go: itemMenu }]);
+    { lay: wide, label: "攻撃", sub: `敵に${atk}`, go: () => pickT({ u: u.id, k: "attack" }, "enemy", "攻撃") },
+    { lay: wide, label: "ガード", sub: `先制・守り+${gd}`, go: () => setAct({ u: u.id, k: "guard" }) },
+    { lay: "chip", label: "戻る", dis: back < 0, go: () => { ci = back; delete sel[R.party[ci].role]; actMenu(); } },
+    { lay: "chip", label: "状態", go: () => { showStatus(); actMenu(); } },
+    { lay: "chip", label: `消耗品${b.items.length}`, dis: !b.items.length || b.itemT === b.turn, go: itemMenu }]);
+  if (gfx) stageTargets(null);
 }
 const tName = t => ({ label: t.name, sub: t.side === "enemy" ? `HP${t.hp}${t.armor ? ` 鎧${t.armor}` : ""}${t.mark ? ` 印${t.mark.acc}/${t.mark.cap}` : ""}${t.bleed ? ` 出血${t.bleed}` : ""}` : `HP${t.hp}/${t.max}${t.block ? ` 守り${t.block}` : ""}`, cls: t.side === "enemy" ? "warn" : "" });
 function pool(tgt, u) { const b = B(); return tgt === "enemy" ? K.alive(b.enemies) : tgt === "ally" ? K.alive(b.party) : tgt === "other" ? K.alive(b.party).filter(x => x !== u) : tgt === "down" ? b.party.filter(x => x.hp <= 0) : null; }
@@ -200,13 +195,14 @@ function pickT(act, tgt, name) {
   const p = pool(tgt, R.party[ci]);
   if (!p) return setAct(act);
   if (tgt === "enemy" && p.length === 1) return setAct({ ...act, t: p[0].id });
-  menu(`${name} の対象`, [...p.map(t => ({ lay: "card", ...tName(t), go: () => setAct({ ...act, t: t.id }) })), { lay: "mini", label: "戻る", go: actMenu }]);
+  menu(`${name} の対象`, [...p.map(t => ({ lay: "card", ...tName(t), go: () => setAct({ ...act, t: t.id }) })), { lay: "chip", label: "戻る", go: actMenu }]);
+  if (PREF.gfx) stageTargets(Object.fromEntries(p.map(t => [t.id, () => setAct({ ...act, t: t.id })])));
 }
 function setAct(a) { sel[R.party[ci].role] = a; ci = nextIdx(ci); ci < 0 ? execute() : actMenu(); }
 function itemMenu() {
   const b = B(), use = (i, t) => { if (K.useItem(b, i, t)) { drain(); hud(); b.result ? battleView() : actMenu(); } };
-  menu("消耗品(1ターンに1個)", [{ label: "戻る", go: actMenu }, ...b.items.map((k, i) => { const it = K.ITEMS[k], p = pool(it.tgt);
-    return { label: it.name, sub: it.t, dis: !!p && !p.length, go: () => p ? menu(`${it.name} の対象`, [...p.map(t => ({ lay: "card", ...tName(t), go: () => use(i, t.id) })), { lay: "mini", label: "戻る", go: itemMenu }]) : use(i) }; })]);
+  menu("消耗品(1ターンに1個)", [{ lay: "chip", label: "戻る", go: actMenu }, ...b.items.map((k, i) => { const it = K.ITEMS[k], p = pool(it.tgt);
+    return { label: it.name, sub: it.t, dis: !!p && !p.length, go: () => p ? menu(`${it.name} の対象`, [...p.map(t => ({ lay: "card", ...tName(t), go: () => use(i, t.id) })), { lay: "chip", label: "戻る", go: itemMenu }]) : use(i) }; })]);
 }
 // 解決: 結果は一度に出し、ログを1行ずつ流しながらHPを追いつかせる
 const copy = b => JSON.parse(JSON.stringify({ party: b.party, enemies: b.enemies, ap: b.ap, acting: b.acting || null }));
@@ -219,7 +215,7 @@ function execute() {
   try { K.resolve(b, acts); } finally { K.onSay = null; }
   logIdx = b.log.length; sel = {}; ci = -1;
   menu("", [{ label: "早送り", go: () => {} }]);
-  snaps.forEach(([l, s], i) => { const nx = snaps[i + 1]; print(l.t, LOGCLS[l.cls] ?? "", () => { view = s; hud(); }, nx && nx[1].acting !== s.acting ? 220 : 60); });
+  snaps.forEach(([l, s], i) => { const nx = snaps[i + 1]; print(l.t, LOGCLS[l.cls] ?? "", () => { view = s; hud(); }, !nx ? 520 : nx[1].acting !== s.acting ? 240 : 70); });
   after(() => { playing = false; view = null; battleView(); });
 }
 

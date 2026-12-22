@@ -1,0 +1,64 @@
+/* ---- 舞台 ---- */
+.hud:has(#stg){-webkit-mask-image:none!important;mask-image:none!important;overflow:hidden}
+.glass:has(#stg){grid-template-rows:auto minmax(0,1fr) auto}
+.hud:has(#stg) .sc{padding-bottom:0!important}
+#stg{position:relative;margin-bottom:5px!important;width:357px;max-width:none;margin:0 auto;left:50%;transform:translateX(-50%);user-select:none;-webkit-user-select:none;font-size:11px;line-height:1.15}
+#stg .bg{position:absolute;inset:0;background-position:50% 0;background-repeat:no-repeat;image-rendering:pixelated;border-radius:3px;box-shadow:0 0 0 1px #2b2a36,0 0 0 3px #08080c,0 0 0 4px #3b3947}
+.ch{position:absolute;width:0;height:0}
+.ch img{position:absolute;max-width:none;image-rendering:pixelated;transform-origin:50% 100%;animation:breathe 1.9s steps(2,jump-none) infinite alternate}
+@keyframes breathe{from{transform:none}to{transform:scaleY(.982)}}
+.ch .bd{position:absolute;transition:transform .13s steps(3)}
+.shd{position:absolute;height:11px;transform:translate(-50%,-6px);background:radial-gradient(ellipse closest-side,rgba(0,0,0,.72),rgba(0,0,0,.45) 60%,transparent)}
+.ally.go .bd{transform:translateX(20px)}.foe.go .bd{transform:translateX(-20px)}
+.pl{position:absolute;transform:translateX(-50%);width:74px;pointer-events:none}
+.pl,.ft,.pp{text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000,1px 1px #000,-1px 1px #000,1px -1px #000,-1px -1px #000}
+.nm{display:flex;justify-content:space-between;white-space:nowrap;gap:3px}
+.nm b{font-weight:400;color:#cfcbd2;letter-spacing:-.04em}.foe .nm b{color:#ff9a8a}.nm span{color:#fff;font-size:12px}
+.hpb{position:relative;height:6px;background:#17151d;border:1px solid #000;box-shadow:0 0 0 1px #6c6876;margin:1px 1px 0}
+.hpb i,.hpb u{position:absolute;left:0;top:0;bottom:0;display:block}
+.hpb u{background:#f4e3b0;transition:width .5s .25s}.hpb i{background:linear-gradient(#b6f0b8 0 1px,#5fc46b 1px 3px,#33804a 3px)}
+.foe .hpb i{background:linear-gradient(#ffb09a 0 1px,#e0493c 1px 3px,#96232b 3px)}
+.ally.low .hpb i{background:linear-gradient(#ffe6a0 0 1px,#f0a834 1px 3px,#a8641c 3px)}
+.it{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);width:max-content;white-space:nowrap;text-align:center;padding-bottom:2px;font-size:11.5px}
+.it span{display:inline-block;color:#fff;background:#8f1f26;padding:0 3px;border:1px solid #000;text-shadow:none}
+.it span.big{background:#ffd75e;color:#2a0c0c;animation:bl2 .9s steps(2,jump-none) infinite}.it span.calm{background:#3a3d52}.it span.cy{background:#12495c;color:#d8f8ff}
+@keyframes bl2{from{background:#ffd75e}to{background:#ff8a5c}}
+.ft{position:absolute;width:max-content;display:flex;flex-direction:column;gap:1px;pointer-events:none;font-size:11.5px}.foe .ft{align-items:flex-end}
+.ft em{font-style:normal;color:#d5d2da}.ft .bl{color:#8fe6ff}.ft .rd{color:#ff8478}.ft .yl{color:#ffe07a}
+.ally.now::before,.pick::before{content:"";position:absolute;z-index:3;width:0;height:0;border:7px solid transparent;filter:drop-shadow(1px 0 0 #000) drop-shadow(-1px 0 0 #000) drop-shadow(0 1px 0 #000);animation:cur .7s steps(2,jump-none) infinite alternate}
+.ally.now::before{top:-108px;left:-7px;border-top-color:#ffe14a;border-bottom:0}
+.foe.pick::before{top:-52px;left:var(--in);border-left-color:#ffe14a;border-right:0;animation-name:curx}
+.ally.pick::before{top:-52px;left:var(--in);border-right-color:#ffe14a;border-left:0;border-top:7px solid transparent;border-bottom:7px solid transparent;animation-name:curx}
+@keyframes curx{from{transform:none}to{transform:translateX(4px)}}
+@keyframes cur{from{transform:none}to{transform:translateY(3px)}}
+.ally.now .nm b{color:#ffe14a}
+.ally.aimed .shd{background:radial-gradient(ellipse closest-side,rgba(255,60,44,.85),rgba(200,30,30,.5) 62%,transparent);height:14px}
+.picking .ch:not(.pick) .bd{filter:brightness(.5)}
+.pick .bd::after{content:"";position:absolute;left:-40px;width:80px;top:-100px;height:110px}
+.pick{cursor:pointer}
+.hit .bd{animation:shake .3s steps(6)}.hit img{filter:brightness(3) saturate(.2)}
+@keyframes shake{0%,100%{margin-left:0}20%{margin-left:-5px}40%{margin-left:5px}60%{margin-left:-3px}80%{margin-left:3px}}
+.grd img{filter:brightness(1.5) sepia(1) hue-rotate(150deg) saturate(3)}
+.pp{position:absolute;left:0;top:-62px;transform:translateX(-50%);z-index:9;font-size:26px;-webkit-text-stroke:4px #0a0508;paint-order:stroke fill;white-space:nowrap;animation:pp .85s steps(12) forwards;pointer-events:none}
+.pp.dmg{color:#fff}.ally .pp.dmg{color:#ff6a58}.pp.hl2{color:#86f08e}.pp.blk{color:#8fe6ff;font-size:15px}
+@keyframes pp{0%{margin-top:0}25%{margin-top:-20px}50%{margin-top:-8px}65%{margin-top:-12px}100%{margin-top:-10px;opacity:1}}
+.foe.dead{pointer-events:none}.foe.dead .bd{animation:gone .55s steps(6) forwards}.foe.dead .pl,.foe.dead .ft,.foe.dead .shd{display:none}
+@keyframes gone{0%{filter:brightness(3)}100%{opacity:0;filter:brightness(.2);transform:translateY(5px)}}
+.foe.fled .bd{animation:flee .6s steps(8) forwards}@keyframes flee{to{transform:translateX(90px);opacity:0}}
+.ally.dead img{animation:none;transform:translate(36px,-6px) rotate(-88deg);filter:brightness(.55) saturate(.4)}.ally.dead .nm span{color:#ff6a58}
+.dead .hpb u{width:0!important}
+/* 戦闘中のメニュー: 高さを固定して、選ぶ人が変わってもボタンが動かないように */
+.glass:has(#stg) .menu .sc{min-height:0;padding:2px 18px calc(env(safe-area-inset-bottom) + 14px);height:214px;box-sizing:content-box;justify-content:flex-start;gap:6px}
+.glass:has(#stg) .menu.sv{-webkit-mask-image:none;mask-image:none}
+.glass:has(#stg) .ops{width:100%;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;flex:1;align-items:stretch}
+.glass:has(#stg) .mt{display:flex;width:100%;align-items:center;gap:6px;color:#ffe14a;font-size:15px}
+.mt>span{flex:1;text-align:left;white-space:nowrap}
+.chip{font:inherit;font-size:14px;color:var(--w);background:#0d0d11;border:1px solid #6b6876;border-radius:3px;min-height:36px;padding:0 11px;white-space:nowrap}
+.chip:disabled{opacity:.35}.chip:active{background:#2a2933}
+.glass:has(#stg) .hand{grid-auto-rows:57px;gap:6px}
+.glass:has(#stg) .op.card{min-height:0;height:57px;padding:3px 8px;overflow:hidden}
+.glass:has(#stg) .op.card small{font-size:12.5px;line-height:1.25}
+.op.none{border:1px dashed #34323d;background:none;box-shadow:none!important;opacity:1}
+.op.half{flex:1;display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:4px 12px}
+.op.half small{margin:0;width:auto}
+.glass:has(#stg) .op:not(.card):not(.half){min-height:50px}
